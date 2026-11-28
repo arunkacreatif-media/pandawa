@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Background rounded squircle -->
+  <rect width="64" height="64" rx="16" fill="#1F5C45"/>
+  <!-- Decorative subtle inner glow -->
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#E8A33D" stroke-width="1.5" stroke-opacity="0.3"/>
+  <!-- Central Stylized Pandawa Emblem: 5 Pillars / Shield Crown -->
+  <!-- Center Main Pillar (Yudhistira / Leadership & Integrity) -->
+  <path d="M32 10 L38 22 L32 30 L26 22 Z" fill="#E8A33D"/>
+  <!-- Left Inner Pillar (Bima / Strength) -->
+  <path d="M22 17 L27 28 L23 35 L17 25 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+  <!-- Right Inner Pillar (Arjuna / Precision & Focus) -->
+  <path d="M42 17 L47 25 L41 35 L37 28 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+  <!-- Left Outer Pillar (Nakula / Harmony) -->
+  <path d="M14 26 L19 36 L15 42 L10 32 Z" fill="#E8A33D" fill-opacity="0.9"/>
+  <!-- Right Outer Pillar (Sadewa / Wisdom) -->
+  <path d="M50 26 L54 32 L49 42 L45 36 Z" fill="#E8A33D" fill-opacity="0.9"/>
+  <!-- Base Foundation Shield / Arch (Gotong Royong & Good Governance) -->
+  <path d="M16 46 C24 53 40 53 48 46 L44 41 C38 46 26 46 20 41 Z" fill="#E8A33D"/>
+  <!-- Center Star Accent -->
+  <circle cx="32" cy="38" r="3" fill="#FFFFFF"/>
+</svg>

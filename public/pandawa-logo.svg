@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 56" fill="none">
+  <!-- Icon on left -->
+  <g transform="translate(0, 0)">
+    <rect width="56" height="56" rx="14" fill="#1F5C45"/>
+    <rect x="2" y="2" width="52" height="52" rx="12" stroke="#E8A33D" stroke-width="1.2" stroke-opacity="0.35"/>
+    <!-- Emblem -->
+    <path d="M28 8 L33 19 L28 26 L23 19 Z" fill="#E8A33D"/>
+    <path d="M19 14 L24 24 L20 30 L15 21 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+    <path d="M37 14 L41 21 L36 30 L32 24 Z" fill="#FFFFFF" fill-opacity="0.95"/>
+    <path d="M12 22 L17 31 L13 36 L9 28 Z" fill="#E8A33D" fill-opacity="0.9"/>
+    <path d="M44 22 L47 28 L43 36 L39 31 Z" fill="#E8A33D" fill-opacity="0.9"/>
+    <path d="M14 40 C21 46 35 46 42 40 L38 36 C33 40 23 40 18 36 Z" fill="#E8A33D"/>
+    <circle cx="28" cy="33" r="2.5" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Typography on right -->
+  <g transform="translate(68, 0)">
+    <!-- Brand Name -->
+    <text x="0" y="28" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="22" font-weight="900" letter-spacing="1.5" fill="#1F5C45">PANDAWA</text>
+    <!-- Tagline / Subtitle -->
+    <text x="0" y="44" font-family="'Plus Jakarta Sans', Arial, sans-serif" font-size="9" font-weight="700" letter-spacing="0.5" fill="#E8A33D">PBJ DESA NUSANTARA</text>
+  </g>
+</svg>

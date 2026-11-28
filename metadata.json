@@ -1,0 +1,6 @@
+{
+  "name": "Sistem PBJ Desa",
+  "description": "Aplikasi Administrasi Pengadaan Barang dan Jasa Pemerintah Desa berbasis Basis Data Cloud",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
