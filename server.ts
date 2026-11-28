@@ -12,8 +12,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = (() => {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.url) {
+      return path.dirname(fileURLToPath(import.meta.url));
+    }
+  } catch {
+    // Fallback untuk bundle CJS serverless (misalnya Netlify Functions)
+  }
+  return process.cwd();
+})();
 
 type UserRole = 'admin' | 'operator';
 
@@ -73,6 +81,8 @@ const CLI_PORT = (() => {
   return null;
 })();
 const IS_VERCEL = Boolean(process.env.VERCEL);
+const IS_NETLIFY = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const IS_SERVERLESS = IS_VERCEL || IS_NETLIFY;
 const PORT = CLI_PORT || Number(process.env.PORT) || 3000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
 const SESSION_SECRET = (() => {
@@ -129,8 +139,8 @@ const DEFAULT_LOGO_URL =
   'https://res.cloudinary.com/maswardi/image/upload/v1772681855/magetan_u0plbg.png';
 
 // Lokasi tetap file direktori desa (di luar public/ dan dist/, tidak pernah berasal dari input pengguna).
-// Pada Vercel Serverless, filesystem proyek bersifat read-only sehingga cache sementara diletakkan di os.tmpdir().
-const DATA_DIR = IS_VERCEL ? path.resolve(os.tmpdir(), 'pandawa-data') : path.resolve(__dirname, 'data');
+// Pada lingkungan Serverless (Vercel / Netlify), filesystem proyek bersifat read-only sehingga cache sementara diletakkan di os.tmpdir().
+const DATA_DIR = IS_SERVERLESS ? path.resolve(os.tmpdir(), 'pandawa-data') : path.resolve(__dirname, 'data');
 const TENANTS_FILE = path.resolve(DATA_DIR, 'tenants.json');
 
 // Generator License Key kriptografis: PNDW-XXXX-XXXX-XXXX (tanpa karakter ambigu 0/O/1/I)
@@ -2238,7 +2248,7 @@ async function startServer() {
   });
 }
 
-if (!IS_VERCEL) {
+if (!IS_SERVERLESS) {
   startServer().catch((err) => {
     console.error('Gagal menjalankan server PANDAWA:', err);
     process.exit(1);

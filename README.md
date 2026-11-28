@@ -14,18 +14,18 @@
 - **Pusat Cetak Dokumen A4**: Menghasilkan surat penawaran, berita acara, daftar hadir, dan berkas administrasi PBJ siap cetak A4 dan ekspor PDF sesuai tata naskah resmi desa.
 - **Dukungan PWA (Desktop & Mobile)**: Dapat dipasang langsung di laptop (Windows/Mac via Chrome/Edge) maupun ponsel (Android/iOS) dengan ikon aplikasi mandiri dan indikator mode offline.
 
-## Deploy Gratis ke GitHub & Vercel
+## Deploy Gratis ke GitHub & Netlify (atau Vercel)
 
-1. Simpan kode proyek ini ke repositori GitHub (disarankan menggunakan **Private Repository**).
-2. Buka [Vercel](https://vercel.com), klik **Add New Project**, lalu impor repositori GitHub Anda.
-3. Sebelum klik **Deploy**, isi **Environment Variables** berikut pada pengaturan proyek Vercel:
+1. Simpan kode proyek ini ke repositori GitHub (disarankan **Private Repository**).
+2. Masuk ke [Netlify](https://app.netlify.com) menggunakan akun GitHub → klik **Add new site** → **Import an existing project** → pilih repo GitHub Anda (atau impor di [Vercel](https://vercel.com)).
+3. Atur **Environment Variables** berikut sebelum/sesudah deploy:
    - `ADMIN_EMAIL` — Email Super Admin terdaftar
    - `ADMIN_PASSCODE` — Kata sandi Super Admin
    - `OPERATOR_PASSCODE` — Kata sandi akses Operator bawaan
    - `SUPER_ADMIN_WEBHOOK_URL` — URL Web App Basis Data Induk (`DIREKTORI_DESA`)
    - `SESSION_SECRET` — Kunci acak minimal 32 karakter untuk keamanan sesi login
    - `SUPER_ADMIN_REGISTRY_KEY` *(opsional)* — Kunci tambahan sinkronisasi basis data induk
-4. Klik **Deploy**. Konfigurasi build, API serverless (`/api/*`), dan header PWA akan terbaca otomatis dari `vercel.json`.
+4. Klik **Deploy**. Pengaturan build (`npm run build`, output `dist`), routing API (`/api/*`), dan header PWA terbaca otomatis dari `netlify.toml` (atau `vercel.json`).
 
 ## Menjalankan Secara Lokal
 
