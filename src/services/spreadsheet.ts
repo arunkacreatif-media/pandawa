@@ -2095,37 +2095,54 @@ class SpreadsheetService {
     totalNegosiasi: number;
     selisihHemat: number;
   }> {
+    const sameId = (a: unknown, b: unknown): boolean =>
+      Boolean(a !== undefined && a !== null && b !== undefined && b !== null) &&
+      String(a).trim() !== '' &&
+      String(a).trim() === String(b).trim();
+    const normText = (v: unknown): string =>
+      String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
     // 1. Ambil data transaksi utama
     const allTx = this.getLocalData<Transaksi>('TRANSAKSI');
-    let tx = allTx.find((t) => t.id === transaksiId);
+    const legList = this.getLocalData<Pengadaan>('PENGADAAN');
+    const foundTx = allTx.find((t) => sameId(t.id, transaksiId));
+    const leg = legList.find((p) => sameId(p.id, transaksiId));
+    let tx: Transaksi | undefined = foundTx
+      ? {
+          ...foundTx,
+          kegiatan_id: String(foundTx.kegiatan_id || leg?.kegiatan_id || '').trim(),
+          rekening_id: String(foundTx.rekening_id || leg?.kode_belanja || '').trim(),
+          penyedia_id: String(foundTx.penyedia_id || leg?.penyedia_id || '').trim(),
+          pka_id: String(foundTx.pka_id || leg?.pka_id || '').trim(),
+          kepala_desa_id: String(foundTx.kepala_desa_id || leg?.kepala_desa_id || '').trim(),
+          nama_pekerjaan: foundTx.nama_pekerjaan || leg?.nama_pekerjaan || '',
+          uraian_jenis_belanja: foundTx.uraian_jenis_belanja || leg?.uraian_jenis_belanja || '',
+        }
+      : undefined;
 
     // Jika tidak ditemukan di TRANSAKSI, periksa di PENGADAAN (legacy)
-    if (!tx) {
-      const legList = this.getLocalData<Pengadaan>('PENGADAAN');
-      const leg = legList.find((p) => p.id === transaksiId);
-      if (leg) {
-        tx = {
-          id: leg.id,
-          nomor_urut: leg.nomor_urut || 1,
-          tahun: parseInt(leg.tanggal?.split('/')[2] || '2026', 10),
-          metode: leg.metode || (leg.jenis === 'langsung' ? 'PEMBELIAN_LANGSUNG' : 'PERMINTAAN_PENAWARAN'),
-          status: leg.status || 'AKTIF',
-          tanggal_pengadaan: leg.tanggal || '11/03/2026',
-          kegiatan_id: leg.kegiatan_id || '',
-          rekening_id: leg.kode_belanja || '',
-          penyedia_id: leg.penyedia_id || '',
-          nama_pekerjaan: leg.nama_pekerjaan || 'Pengadaan Barang dan Jasa Desa',
-          uraian_jenis_belanja: leg.uraian_jenis_belanja || 'Belanja Barang dan Jasa',
-          pka_id: leg.pka_id || '',
-          kepala_desa_id: leg.kepala_desa_id || '',
-          jangka_waktu_hari: leg.jangka_waktu_hari || 30,
-          denda_persen: leg.denda_persen || 0.1,
-          nomor_sk_tpk: leg.nomor_sk_tpk || '188.4/01/KEP/403.401.02/2026',
-          tanggal_sk_tpk: leg.tanggal_sk_tpk || '02/01/2026',
-          dibuat_oleh: leg.dibuat_oleh || 'Operator Desa',
-          dibuat_pada: new Date().toISOString(),
-        };
-      }
+    if (!tx && leg) {
+      tx = {
+        id: leg.id,
+        nomor_urut: leg.nomor_urut || 1,
+        tahun: parseInt(leg.tanggal?.split('/')[2] || '2026', 10),
+        metode: leg.metode || (leg.jenis === 'langsung' ? 'PEMBELIAN_LANGSUNG' : 'PERMINTAAN_PENAWARAN'),
+        status: leg.status || 'AKTIF',
+        tanggal_pengadaan: leg.tanggal || '11/03/2026',
+        kegiatan_id: String(leg.kegiatan_id || '').trim(),
+        rekening_id: String(leg.kode_belanja || '').trim(),
+        penyedia_id: String(leg.penyedia_id || '').trim(),
+        nama_pekerjaan: leg.nama_pekerjaan || 'Pengadaan Barang dan Jasa Desa',
+        uraian_jenis_belanja: leg.uraian_jenis_belanja || 'Belanja Barang dan Jasa',
+        pka_id: String(leg.pka_id || '').trim(),
+        kepala_desa_id: String(leg.kepala_desa_id || '').trim(),
+        jangka_waktu_hari: leg.jangka_waktu_hari || 30,
+        denda_persen: leg.denda_persen || 0.1,
+        nomor_sk_tpk: leg.nomor_sk_tpk || '188.4/01/KEP/403.401.02/2026',
+        tanggal_sk_tpk: leg.tanggal_sk_tpk || '02/01/2026',
+        dibuat_oleh: leg.dibuat_oleh || 'Operator Desa',
+        dibuat_pada: new Date().toISOString(),
+      };
     }
 
     if (!tx) {
@@ -2134,10 +2151,10 @@ class SpreadsheetService {
 
     // 2. Ambil rincian item
     const allItems = this.getLocalData<TransaksiItem>('PENGADAAN_ITEM');
-    let items = allItems.filter((i) => i.transaksi_id === tx!.id);
+    let items = allItems.filter((i) => sameId(i.transaksi_id, tx!.id));
     if (items.length === 0) {
       // Coba periksa pengadaan_id
-      items = allItems.filter((i) => (i as any).pengadaan_id === tx!.id);
+      items = allItems.filter((i) => sameId((i as any).pengadaan_id, tx!.id));
     }
 
     // Hitung total penawaran dan negosiasi secara dinamis (tanpa menyimpan ke DB)
@@ -2154,12 +2171,13 @@ class SpreadsheetService {
 
     // 3. Ambil data pejabat TPK
     const allTpk = this.getLocalData<TransaksiTpk>('TRANSAKSI_TPK');
-    const tpkRows = allTpk.filter((t) => t.transaksi_id === tx!.id);
+    const tpkRows = allTpk.filter((t) => sameId(t.transaksi_id, tx!.id));
     const allPejabat = this.getLocalData<Pejabat>('PEJABAT');
+    const allPka = this.getLocalData<Pka>('PKA');
 
     const tpkMembers: Array<{ pejabat: Pejabat; peran_tpk: 'KETUA' | 'SEKRETARIS' | 'ANGGOTA' }> = [];
     for (const tr of tpkRows) {
-      const p = allPejabat.find((pj) => pj.id === tr.pejabat_id);
+      const p = allPejabat.find((pj) => sameId(pj.id, tr.pejabat_id));
       if (p) {
         tpkMembers.push({ pejabat: p, peran_tpk: tr.peran_tpk });
       }
@@ -2170,11 +2188,48 @@ class SpreadsheetService {
     const allPeny = this.getLocalData<Penyedia>('PENYEDIA');
     const allDesa = this.getLocalData<Desa>('DESA');
 
-    const kegiatan = allKeg.find((k) => k.id === tx!.kegiatan_id) || null;
-    const penyedia = allPeny.find((p) => p.id === tx!.penyedia_id) || null;
-    const pka = allPejabat.find((p) => p.id === tx!.pka_id) || allPejabat.find((p) => p.peran === 'KASI_KAUR') || null;
+    const kegiatan = allKeg.find((k) => sameId(k.id, tx!.kegiatan_id)) || null;
+    const penyediaRefNorm = normText(tx.penyedia_id);
+    const penyedia =
+      allPeny.find((p) => sameId(p.id, tx!.penyedia_id)) ||
+      (penyediaRefNorm
+        ? allPeny.find(
+            (p) =>
+              normText(p.perusahaan) === penyediaRefNorm ||
+              normText(p.nama_usaha) === penyediaRefNorm ||
+              normText(p.nama) === penyediaRefNorm ||
+              normText(p.nama_pimpinan) === penyediaRefNorm
+          )
+        : undefined) ||
+      null;
+
+    const pkaFromTable = (row: Pka | undefined): Pejabat | null =>
+      row
+        ? {
+            id: row.id,
+            nama: row.nama,
+            jabatan: row.jabatan,
+            peran: 'KASI_KAUR',
+            aktif: true,
+          }
+        : null;
+    const pkaNorm = normText(tx.pka_id);
+    const kegPkaNorm = normText(kegiatan?.pka);
+    const pka =
+      allPejabat.find((p) => sameId(p.id, tx!.pka_id)) ||
+      pkaFromTable(allPka.find((pk) => sameId(pk.id, tx!.pka_id))) ||
+      (pkaNorm
+        ? allPejabat.find((p) => normText(p.nama) === pkaNorm) ||
+          pkaFromTable(allPka.find((pk) => normText(pk.nama) === pkaNorm))
+        : null) ||
+      (kegPkaNorm
+        ? allPejabat.find((p) => normText(p.nama) === kegPkaNorm) ||
+          pkaFromTable(allPka.find((pk) => normText(pk.nama) === kegPkaNorm))
+        : null) ||
+      (!tx.pka_id ? allPejabat.find((p) => p.peran === 'KASI_KAUR') || null : null);
+
     const kepalaDesa =
-      allPejabat.find((p) => p.id === tx!.kepala_desa_id) ||
+      allPejabat.find((p) => sameId(p.id, tx!.kepala_desa_id)) ||
       allPejabat.find((p) => p.peran === 'KEPALA_DESA') ||
       null;
     const desa = allDesa[0] || null;
@@ -2182,7 +2237,7 @@ class SpreadsheetService {
     // 5. Inisialisasi dan sinkronisasi seluruh dokumen tahapan
     const docDefs = this.getDokumenDefinisiList(tx.metode);
     const allStoredDocs = this.getLocalData<TransaksiDokumen>('TRANSAKSI_DOKUMEN');
-    const currentTxDocs = allStoredDocs.filter((d) => d.transaksi_id === tx!.id);
+    const currentTxDocs = allStoredDocs.filter((d) => sameId(d.transaksi_id, tx!.id));
 
     const klasifikasi = desa?.kode_klasifikasi || '403.401.02';
     const settings = this.getLocalData<Pengaturan>('PENGATURAN');
@@ -2253,7 +2308,7 @@ class SpreadsheetService {
           data_tambahan: JSON.stringify({
             catatan: '',
             nomor_surat_penawaran: '',
-            tempat_pertemuan: 'Kantor Balai Desa Poncol',
+            tempat_pertemuan: desa?.nama ? `Kantor Balai Desa ${desa.nama}` : 'Kantor Balai Desa',
             waktu_pertemuan: '09:00 WIB',
             nama_bank: 'Bank Jatim',
             nomor_rekening: '0123456789',

@@ -265,11 +265,14 @@ function hashPassword(plain: string): string {
   return `${salt}:${derived}`;
 }
 
+function isScryptHashFormat(val: string): boolean {
+  const parts = val.split(':');
+  return parts.length === 2 && /^[0-9a-f]{32}$/i.test(parts[0]) && /^[0-9a-f]{128}$/i.test(parts[1]);
+}
+
 function verifyPasswordHash(plain: string, storedHash: string): boolean {
-  const parts = storedHash.split(':');
-  if (parts.length !== 2) return false;
-  const [salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
+  if (!isScryptHashFormat(storedHash)) return false;
+  const [salt, expectedHex] = storedHash.split(':');
   const derivedBuf = crypto.scryptSync(plain, salt, 64);
   const expectedBuf = Buffer.from(expectedHex, 'hex');
   if (derivedBuf.length !== expectedBuf.length) return false;
@@ -539,8 +542,16 @@ function registryRowToTenant(row: unknown): TenantRecord | null {
     webhookUrl,
     logoUrl: isSafeLogoUrl(rawLogo) ? rawLogo : '',
     adminEmail: rawAdminEmail && EMAIL_REGEX.test(rawAdminEmail) ? rawAdminEmail : undefined,
-    adminPasscodeHash: rawAdminHash.includes(':') ? rawAdminHash : undefined,
-    operatorPasscodeHash: rawOperatorHash.includes(':') ? rawOperatorHash : undefined,
+    adminPasscodeHash: rawAdminHash
+      ? isScryptHashFormat(rawAdminHash)
+        ? rawAdminHash
+        : hashPassword(rawAdminHash)
+      : undefined,
+    operatorPasscodeHash: rawOperatorHash
+      ? isScryptHashFormat(rawOperatorHash)
+        ? rawOperatorHash
+        : hashPassword(rawOperatorHash)
+      : undefined,
     licenseKey: resolvedLicenseKey,
     licenseSalt: rawLicenseSalt || deterministicFallbackSalt,
     licenseExpiresAt: isValidExpiryDate(rawExpires) ? rawExpires : '',
@@ -1467,6 +1478,11 @@ export function createApiApp() {
           passwordValid = matchesHash(claimedAdminPasswordHash);
         } else if (record.passwordHash) {
           passwordValid = matchesHash(record.passwordHash);
+        }
+        // Jika masuk lewat portal desa (bukan Super Admin) dan email cocok dengan admin_email desa,
+        // izinkan kata sandi admin khusus desa tersebut (sesi tetap terkunci ke 1 desa).
+        if (!passwordValid && !superAdminMode && tenant.adminEmail === email && tenant.adminPasscodeHash) {
+          passwordValid = matchesHash(tenant.adminPasscodeHash);
         }
       } else {
         if (record.passwordHash) {

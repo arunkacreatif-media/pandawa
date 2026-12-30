@@ -76,6 +76,7 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
   pengadaanItemList,
   kegiatanList,
   penyediaList,
+  pkaList,
   notulenList,
   daftarHadirList,
   penerimaanList,
@@ -165,24 +166,83 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
     setPagePen(1);
   }, [debouncedSearch, activeTab]);
 
-  // O(1) lookup maps
+  // O(1) lookup maps (ID di-trim agar pencocokan tidak meleset akibat spasi)
   const kegiatanMap = useMemo(() => {
     const map = new Map<string, Kegiatan>();
-    for (const k of kegiatanList) map.set(k.id, k);
+    for (const k of kegiatanList) map.set(String(k.id || '').trim(), k);
     return map;
   }, [kegiatanList]);
 
   const penyediaMap = useMemo(() => {
     const map = new Map<string, Penyedia>();
-    for (const py of penyediaList) map.set(py.id, py);
+    for (const py of penyediaList) map.set(String(py.id || '').trim(), py);
     return map;
   }, [penyediaList]);
 
   const transaksiMap = useMemo(() => {
     const map = new Map<string, Transaksi>();
-    for (const t of transaksiList) map.set(t.id, t);
+    for (const t of transaksiList) map.set(String(t.id || '').trim(), t);
     return map;
   }, [transaksiList]);
+
+  const pejabatMap = useMemo(() => {
+    const map = new Map<string, Pejabat>();
+    for (const pj of pejabatList) map.set(String(pj.id || '').trim(), pj);
+    return map;
+  }, [pejabatList]);
+
+  const pkaTableMap = useMemo(() => {
+    const map = new Map<string, Pejabat>();
+    for (const pk of pkaList) {
+      map.set(String(pk.id || '').trim(), {
+        id: pk.id,
+        nama: pk.nama,
+        jabatan: pk.jabatan,
+        peran: 'KASI_KAUR',
+        aktif: true,
+      });
+    }
+    return map;
+  }, [pkaList]);
+
+  const resolvePrintEntities = (target: Pengadaan) => {
+    const targetId = String(target.id || '').trim();
+    const tx = transaksiMap.get(targetId);
+    const kegId = String(tx?.kegiatan_id || target.kegiatan_id || '').trim();
+    const penyId = String(tx?.penyedia_id || target.penyedia_id || '').trim();
+    const pkaId = String(tx?.pka_id || target.pka_id || '').trim();
+    const kadesId = String(tx?.kepala_desa_id || target.kepala_desa_id || '').trim();
+
+    const kegiatan = kegiatanMap.get(kegId) || null;
+    const penyedia =
+      penyediaMap.get(penyId) ||
+      penyediaList.find((p) => {
+        const ref = penyId.toLowerCase();
+        return (
+          Boolean(ref) &&
+          (String(p.perusahaan || '').trim().toLowerCase() === ref ||
+            String(p.nama_usaha || '').trim().toLowerCase() === ref ||
+            String(p.nama || '').trim().toLowerCase() === ref)
+        );
+      }) ||
+      null;
+    const pka =
+      pejabatMap.get(pkaId) ||
+      pkaTableMap.get(pkaId) ||
+      null;
+    const kepalaDesa =
+      pejabatMap.get(kadesId) ||
+      pejabatList.find((p) => p.peran === 'KEPALA_DESA') ||
+      null;
+
+    return {
+      transaksi: tx || (target as any),
+      kegiatan,
+      penyedia,
+      pka,
+      kepalaDesa,
+    };
+  };
 
   const pesertaByPenerimaanId = useMemo(() => {
     const map = new Map<string, PenerimaanPeserta[]>();
@@ -918,30 +978,45 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
       )}
 
       {/* MODAL CETAK 1: PENGADAAN LANGSUNG */}
-      {plPrintTarget && (
-        <Suspense fallback={null}>
-          <PembelianLangsungPrintModal
-            transaksiId={plPrintTarget.id}
-            transaksi={transaksiMap.get(plPrintTarget.id) || (plPrintTarget as any)}
-            items={getItemsForPengadaan(plPrintTarget.id)}
-            profilDesa={profilDesa}
-            onClose={() => setPlPrintTarget(null)}
-          />
-        </Suspense>
-      )}
+      {plPrintTarget && (() => {
+        const resolved = resolvePrintEntities(plPrintTarget);
+        return (
+          <Suspense fallback={null}>
+            <PembelianLangsungPrintModal
+              transaksiId={plPrintTarget.id}
+              transaksi={resolved.transaksi}
+              items={getItemsForPengadaan(plPrintTarget.id)}
+              kegiatan={resolved.kegiatan}
+              penyedia={resolved.penyedia}
+              pka={resolved.pka}
+              desa={profilDesa}
+              profilDesa={profilDesa}
+              onClose={() => setPlPrintTarget(null)}
+            />
+          </Suspense>
+        );
+      })()}
 
       {/* MODAL CETAK 2: PERMINTAAN PENAWARAN */}
-      {ppPrintTarget && (
-        <Suspense fallback={null}>
-          <PermintaanPenawaranPrintModal
-            transaksiId={ppPrintTarget.id}
-            transaksi={transaksiMap.get(ppPrintTarget.id) || (ppPrintTarget as any)}
-            items={getItemsForPengadaan(ppPrintTarget.id)}
-            profilDesa={profilDesa}
-            onClose={() => setPpPrintTarget(null)}
-          />
-        </Suspense>
-      )}
+      {ppPrintTarget && (() => {
+        const resolved = resolvePrintEntities(ppPrintTarget);
+        return (
+          <Suspense fallback={null}>
+            <PermintaanPenawaranPrintModal
+              transaksiId={ppPrintTarget.id}
+              transaksi={resolved.transaksi}
+              items={getItemsForPengadaan(ppPrintTarget.id)}
+              kegiatan={resolved.kegiatan}
+              penyedia={resolved.penyedia}
+              pka={resolved.pka}
+              kepalaDesa={resolved.kepalaDesa}
+              desa={profilDesa}
+              profilDesa={profilDesa}
+              onClose={() => setPpPrintTarget(null)}
+            />
+          </Suspense>
+        );
+      })()}
 
       {/* MODAL CETAK 3: BERKAS PERTANGGUNGJAWABAN KEGIATAN DESA */}
       {notulenPrintTarget && (

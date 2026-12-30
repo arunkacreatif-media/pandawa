@@ -119,6 +119,7 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
 
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [loadedDetail, setLoadedDetail] = useState<any | null>(null);
+  const [loadedForId, setLoadedForId] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedDoc(documentType);
@@ -128,28 +129,67 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
   const [printSuccessToast, setPrintSuccessToast] = useState(false);
   const [printStatus, setPrintStatus] = useState<string | null>(null);
 
+  const hasInitialNomor = Object.keys(initialNomorMap).length > 0;
+  const hasInitialTanggal = Object.keys(initialTanggalMap).length > 0;
+
   useEffect(() => {
     const needsDetailLoad =
       Boolean(transaksiId) &&
-      (!loadedDetail && (!initialItems || initialItems.length === 0 || !initialTransaksi?.nomor_urut));
+      loadedForId !== transaksiId &&
+      (!initialPenyedia ||
+        !initialKegiatan ||
+        !initialPka ||
+        !initialKepalaDesa ||
+        !initialTpk ||
+        initialTpk.length === 0 ||
+        !hasInitialNomor ||
+        !hasInitialTanggal ||
+        !initialItems ||
+        initialItems.length === 0 ||
+        !initialTransaksi?.nomor_urut);
 
-    if (needsDetailLoad && transaksiId) {
-      setIsLoadingDetail(true);
-      spreadsheetService
-        .getTransaksiDetail(transaksiId)
-        .then((detail) => {
+    if (!needsDetailLoad || !transaksiId) return;
+
+    let cancelled = false;
+    setIsLoadingDetail(true);
+    spreadsheetService
+      .getTransaksiDetail(transaksiId)
+      .then((detail) => {
+        if (!cancelled) {
           setLoadedDetail(detail);
-        })
-        .catch((err) => {
-          console.error('Gagal memuat detail transaksi:', err);
-        })
-        .finally(() => {
+          setLoadedForId(transaksiId);
+        }
+      })
+      .catch((err) => {
+        console.error('Gagal memuat detail transaksi:', err);
+        if (!cancelled) {
+          setLoadedForId(transaksiId);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
           setIsLoadingDetail(false);
-        });
-    }
-  }, [transaksiId, loadedDetail, initialItems, initialTransaksi]);
+        }
+      });
 
-  const activeTx: Transaksi = initialTransaksi || loadedDetail?.transaksi;
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    transaksiId,
+    loadedForId,
+    initialItems,
+    initialTransaksi,
+    initialPenyedia,
+    initialKegiatan,
+    initialPka,
+    initialKepalaDesa,
+    initialTpk,
+    hasInitialNomor,
+    hasInitialTanggal,
+  ]);
+
+  const activeTx: Transaksi = loadedDetail?.transaksi || initialTransaksi;
   const activeItems: TransaksiItem[] = (initialItems && initialItems.length > 0)
     ? initialItems
     : (loadedDetail?.items || []);
@@ -268,31 +308,31 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
   const kodeKlasifikasi = (activeDesa as any)?.kode_klasifikasi || '403.401.02';
   const tempatSurat = (activeDesa as any)?.tempat_surat || (profilDesa as any)?.tempat_surat || 'Poncol';
 
-  // Vendor resolution
-  const namaPimpinan = activePenyedia?.nama || (activePenyedia as any)?.nama_pimpinan || 'MULYADI';
+  // Vendor resolution (tanpa fallback dummy agar selalu sesuai data transaksi)
+  const namaPimpinan = activePenyedia?.nama || (activePenyedia as any)?.nama_pimpinan || '-';
   const jabatanPimpinan = activePenyedia?.jabatan || (activePenyedia as any)?.jabatan_pimpinan || 'Direktur/Pimpinan/Pemilik';
-  const namaUsaha = activePenyedia?.perusahaan || (activePenyedia as any)?.nama_usaha || 'CV. MULIA';
-  const alamatUsaha = activePenyedia?.alamat_perusahaan || (activePenyedia as any)?.alamat || 'Sugirejo Kawedanan Magetan';
-  const npwpUsaha = (activePenyedia as any)?.npwp || '211156385646001';
-  const teleponUsaha = (activePenyedia as any)?.telepon || (activePenyedia as any)?.telepon_perusahaan || '0351-893500';
-  const izinUsaha = (activePenyedia as any)?.no_izin_usaha || '006/13-14/403.210/SIUP.CAB/VI/2011';
-  const kotaPenyedia = (activePenyedia as any)?.kota_penyedia || 'Magetan';
+  const namaUsaha = activePenyedia?.perusahaan || (activePenyedia as any)?.nama_usaha || '-';
+  const alamatUsaha = activePenyedia?.alamat_perusahaan || (activePenyedia as any)?.alamat || '-';
+  const npwpUsaha = (activePenyedia as any)?.npwp || '-';
+  const teleponUsaha = (activePenyedia as any)?.telepon || (activePenyedia as any)?.no_telepon || (activePenyedia as any)?.telepon_perusahaan || '-';
+  const izinUsaha = (activePenyedia as any)?.no_izin_usaha || (activePenyedia as any)?.siup || '-';
+  const kotaPenyedia = (activePenyedia as any)?.kota_penyedia || (activeDesa as any)?.kabupaten || '-';
 
   // Officials resolution
-  const namaPka = activePka?.nama || 'WARDI';
-  const jabatanPka = activePka?.jabatan || 'Kasi Pemerintahan';
-  const namaKepalaDesa = activeKepalaDesa?.nama || 'SAMSUHARI';
+  const namaPka = activePka?.nama || '-';
+  const jabatanPka = activePka?.jabatan || 'PKA';
+  const namaKepalaDesa = activeKepalaDesa?.nama || '-';
 
-  const ketuaTpkObj = activeTpk.find((t) => t.peran_tpk === 'KETUA')?.pejabat;
-  const sekretarisTpkObj = activeTpk.find((t) => t.peran_tpk === 'SEKRETARIS')?.pejabat;
-  const anggotaTpkObjs = activeTpk.filter((t) => t.peran_tpk === 'ANGGOTA').map((t) => t.pejabat);
+  const ketuaTpkObj = activeTpk.find((t) => String(t.peran_tpk).toUpperCase() === 'KETUA')?.pejabat;
+  const sekretarisTpkObj = activeTpk.find((t) => String(t.peran_tpk).toUpperCase() === 'SEKRETARIS')?.pejabat;
+  const anggotaTpkObjs = activeTpk.filter((t) => String(t.peran_tpk).toUpperCase() === 'ANGGOTA').map((t) => t.pejabat);
 
-  const namaKetuaTpk = ketuaTpkObj?.nama || 'WARDI';
-  const namaSekretarisTpk = sekretarisTpkObj?.nama || 'SUHARTONO';
-  const namaAnggotaTpk1 = anggotaTpkObjs[0]?.nama || 'PARSITO';
-  const namaAnggotaTpk2 = anggotaTpkObjs[1]?.nama || 'KASMINI';
+  const namaKetuaTpk = ketuaTpkObj?.nama || '-';
+  const namaSekretarisTpk = sekretarisTpkObj?.nama || '-';
+  const namaAnggotaTpk1 = anggotaTpkObjs[0]?.nama || '-';
+  const namaAnggotaTpk2 = anggotaTpkObjs[1]?.nama || '';
 
-  // Daftar anggota TPK untuk blok tanda tangan (semua anggota termasuk Kasmini)
+  // Daftar anggota TPK untuk blok tanda tangan
   const tpkMemberList: Array<{ no: number; label: string; nama: string }> = [];
   if (activeTpk && activeTpk.length > 0) {
     const ketua = activeTpk.find((t) => String(t.peran_tpk).toUpperCase() === 'KETUA');
@@ -300,7 +340,7 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
       tpkMemberList.push({
         no: tpkMemberList.length + 1,
         label: 'Ketua TPK',
-        nama: ketua.pejabat?.nama || namaKetuaTpk,
+        nama: ketua.pejabat?.nama || '-',
       });
     }
     const sekretaris = activeTpk.find((t) => String(t.peran_tpk).toUpperCase() === 'SEKRETARIS');
@@ -308,7 +348,7 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
       tpkMemberList.push({
         no: tpkMemberList.length + 1,
         label: 'Sekretaris TPK',
-        nama: sekretaris.pejabat?.nama || namaSekretarisTpk,
+        nama: sekretaris.pejabat?.nama || '-',
       });
     }
     const anggotas = activeTpk.filter((t) => String(t.peran_tpk).toUpperCase() === 'ANGGOTA');
@@ -316,21 +356,18 @@ export const PermintaanPenawaranPrintModal: React.FC<PermintaanPenawaranPrintMod
       tpkMemberList.push({
         no: tpkMemberList.length + 1,
         label: 'Anggota TPK',
-        nama: a.pejabat?.nama || namaAnggotaTpk1,
+        nama: a.pejabat?.nama || '-',
       });
     });
   }
 
-  // Fallback jika activeTpk kosong (ambil 4 orang: Ketua, Sekretaris, Anggota 1, Anggota 2/Kasmini)
+  // Fallback jika activeTpk kosong (gunakan placeholder kosong, bukan nama dummy)
   if (tpkMemberList.length === 0) {
     tpkMemberList.push(
       { no: 1, label: 'Ketua TPK', nama: namaKetuaTpk },
       { no: 2, label: 'Sekretaris TPK', nama: namaSekretarisTpk },
       { no: 3, label: 'Anggota TPK', nama: namaAnggotaTpk1 }
     );
-    if (namaAnggotaTpk2) {
-      tpkMemberList.push({ no: 4, label: 'Anggota TPK', nama: namaAnggotaTpk2 });
-    }
   }
 
   // Activity & 3 Expense Fields: bersihkan tag (dipilih) dan typo JalanLingkungan

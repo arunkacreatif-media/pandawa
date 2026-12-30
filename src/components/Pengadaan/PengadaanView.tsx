@@ -2109,34 +2109,72 @@ export const PengadaanView: React.FC<PengadaanViewProps> = ({
       />
 
       {/* Pembelian Langsung Print Modal (Lazy-loaded, Isi Dokumen Tidak Diubah) */}
-      {plPrintPengadaan && (
-        <Suspense fallback={null}>
-          <PembelianLangsungPrintModal
-            transaksiId={plPrintPengadaan.id}
-            transaksi={transaksiList.find((t) => t.id === plPrintPengadaan.id) || (plPrintPengadaan as any)}
-            items={pengadaanItemList.filter(
-              (i) => i.transaksi_id === plPrintPengadaan.id || (i as any).pengadaan_id === plPrintPengadaan.id
-            )}
-            profilDesa={profilDesa}
-            onClose={() => setPlPrintPengadaan(null)}
-          />
-        </Suspense>
-      )}
+      {plPrintPengadaan && (() => {
+        const targetId = String(plPrintPengadaan.id || '').trim();
+        const tx = transaksiList.find((t) => String(t.id || '').trim() === targetId);
+        const kegId = String(tx?.kegiatan_id || plPrintPengadaan.kegiatan_id || '').trim();
+        const penyId = String(tx?.penyedia_id || plPrintPengadaan.penyedia_id || '').trim();
+        const pkaId = String(tx?.pka_id || plPrintPengadaan.pka_id || '').trim();
+        const kegiatan = kegiatanList.find((k) => String(k.id || '').trim() === kegId) || null;
+        const penyedia = penyediaList.find((py) => String(py.id || '').trim() === penyId) || null;
+        const pka = pejabatList.find((pj) => String(pj.id || '').trim() === pkaId) || null;
+        return (
+          <Suspense fallback={null}>
+            <PembelianLangsungPrintModal
+              transaksiId={plPrintPengadaan.id}
+              transaksi={tx || (plPrintPengadaan as any)}
+              items={pengadaanItemList.filter(
+                (i) =>
+                  String(i.transaksi_id || '').trim() === targetId ||
+                  String((i as any).pengadaan_id || '').trim() === targetId
+              )}
+              kegiatan={kegiatan}
+              penyedia={penyedia}
+              pka={pka}
+              desa={desaInfo || profilDesa}
+              profilDesa={profilDesa}
+              onClose={() => setPlPrintPengadaan(null)}
+            />
+          </Suspense>
+        );
+      })()}
 
       {/* Permintaan Penawaran Print Modal (Lazy-loaded, Isi Dokumen Tidak Diubah) */}
-      {ppPrintPengadaan && (
-        <Suspense fallback={null}>
-          <PermintaanPenawaranPrintModal
-            transaksiId={ppPrintPengadaan.id}
-            transaksi={transaksiList.find((t) => t.id === ppPrintPengadaan.id) || (ppPrintPengadaan as any)}
-            items={pengadaanItemList.filter(
-              (i) => i.transaksi_id === ppPrintPengadaan.id || (i as any).pengadaan_id === ppPrintPengadaan.id
-            )}
-            profilDesa={profilDesa}
-            onClose={() => setPpPrintPengadaan(null)}
-          />
-        </Suspense>
-      )}
+      {ppPrintPengadaan && (() => {
+        const targetId = String(ppPrintPengadaan.id || '').trim();
+        const tx = transaksiList.find((t) => String(t.id || '').trim() === targetId);
+        const kegId = String(tx?.kegiatan_id || ppPrintPengadaan.kegiatan_id || '').trim();
+        const penyId = String(tx?.penyedia_id || ppPrintPengadaan.penyedia_id || '').trim();
+        const pkaId = String(tx?.pka_id || ppPrintPengadaan.pka_id || '').trim();
+        const kadesId = String(tx?.kepala_desa_id || ppPrintPengadaan.kepala_desa_id || '').trim();
+        const kegiatan = kegiatanList.find((k) => String(k.id || '').trim() === kegId) || null;
+        const penyedia = penyediaList.find((py) => String(py.id || '').trim() === penyId) || null;
+        const pka = pejabatList.find((pj) => String(pj.id || '').trim() === pkaId) || null;
+        const kepalaDesa =
+          pejabatList.find((pj) => String(pj.id || '').trim() === kadesId) ||
+          pejabatList.find((pj) => pj.peran === 'KEPALA_DESA') ||
+          null;
+        return (
+          <Suspense fallback={null}>
+            <PermintaanPenawaranPrintModal
+              transaksiId={ppPrintPengadaan.id}
+              transaksi={tx || (ppPrintPengadaan as any)}
+              items={pengadaanItemList.filter(
+                (i) =>
+                  String(i.transaksi_id || '').trim() === targetId ||
+                  String((i as any).pengadaan_id || '').trim() === targetId
+              )}
+              kegiatan={kegiatan}
+              penyedia={penyedia}
+              pka={pka}
+              kepalaDesa={kepalaDesa}
+              desa={desaInfo || profilDesa}
+              profilDesa={profilDesa}
+              onClose={() => setPpPrintPengadaan(null)}
+            />
+          </Suspense>
+        );
+      })()}
     </div>
   );
 };

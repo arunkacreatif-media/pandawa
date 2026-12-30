@@ -69,31 +69,66 @@ export const PembelianLangsungPrintModal: React.FC<PembelianLangsungPrintModalPr
 
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [loadedDetail, setLoadedDetail] = useState<any | null>(null);
+  const [loadedForId, setLoadedForId] = useState<string | null>(null);
 
   const [isProcessingPdf, setIsProcessingPdf] = useState(false);
   const [printSuccessToast, setPrintSuccessToast] = useState(false);
   const [printStatus, setPrintStatus] = useState<string | null>(null);
 
+  const hasInitialNomor = Object.keys(initialNomorMap).length > 0;
+  const hasInitialTanggal = Object.keys(initialTanggalMap).length > 0;
+
   useEffect(() => {
     const needsDetailLoad =
       Boolean(transaksiId) &&
-      (!loadedDetail && (!initialItems || initialItems.length === 0 || !initialTransaksi?.nomor_urut));
+      loadedForId !== transaksiId &&
+      (!initialPenyedia ||
+        !initialKegiatan ||
+        !initialPka ||
+        !hasInitialNomor ||
+        !hasInitialTanggal ||
+        !initialItems ||
+        initialItems.length === 0 ||
+        !initialTransaksi?.nomor_urut);
 
-    if (needsDetailLoad && transaksiId) {
-      setIsLoadingDetail(true);
-      spreadsheetService
-        .getTransaksiDetail(transaksiId)
-        .then((detail) => {
+    if (!needsDetailLoad || !transaksiId) return;
+
+    let cancelled = false;
+    setIsLoadingDetail(true);
+    spreadsheetService
+      .getTransaksiDetail(transaksiId)
+      .then((detail) => {
+        if (!cancelled) {
           setLoadedDetail(detail);
-        })
-        .catch((err) => {
-          console.error('Gagal load detail transaksi untuk cetak PL:', err);
-        })
-        .finally(() => {
+          setLoadedForId(transaksiId);
+        }
+      })
+      .catch((err) => {
+        console.error('Gagal load detail transaksi untuk cetak PL:', err);
+        if (!cancelled) {
+          setLoadedForId(transaksiId);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
           setIsLoadingDetail(false);
-        });
-    }
-  }, [transaksiId, initialTransaksi, initialItems, loadedDetail]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    transaksiId,
+    loadedForId,
+    initialTransaksi,
+    initialItems,
+    initialPenyedia,
+    initialKegiatan,
+    initialPka,
+    hasInitialNomor,
+    hasInitialTanggal,
+  ]);
 
   // Determine active objects
   const activeTx = loadedDetail?.transaksi || initialTransaksi;
@@ -207,15 +242,15 @@ export const PembelianLangsungPrintModal: React.FC<PembelianLangsungPrintModalPr
   const logoUrl = (activeDesa as any)?.logo_url || (activeDesa as any)?.logo || 'https://res.cloudinary.com/maswardi/image/upload/v1772681855/magetan_u0plbg.png';
   const tempatSurat = (activeDesa as any)?.tempat_surat || (profilDesa as any)?.tempat_surat || 'Poncol';
 
-  // Vendor resolution
-  const namaPimpinan = activePenyedia?.nama || (activePenyedia as any)?.nama_pimpinan || 'ARDITYA ELVA HARDHI';
-  const jabatanPimpinan = activePenyedia?.jabatan || (activePenyedia as any)?.jabatan_pimpinan || 'Pimpinan /Pemilik';
-  const namaUsaha = activePenyedia?.perusahaan || (activePenyedia as any)?.nama_usaha || 'CV. EKA KARUNIA SEJAHTERA';
-  const alamatUsaha = activePenyedia?.alamat_perusahaan || (activePenyedia as any)?.alamat || 'Jl. Basuki Rahmat Blok No 40 RT 003 RW 001 Margomulyo Ngawi';
-  const kotaPenyedia = activePenyedia?.kota_penyedia || 'Magetan';
+  // Vendor resolution (tanpa fallback dummy agar selalu sesuai data transaksi)
+  const namaPimpinan = activePenyedia?.nama || (activePenyedia as any)?.nama_pimpinan || '-';
+  const jabatanPimpinan = activePenyedia?.jabatan || (activePenyedia as any)?.jabatan_pimpinan || 'Pimpinan/Pemilik';
+  const namaUsaha = activePenyedia?.perusahaan || (activePenyedia as any)?.nama_usaha || '-';
+  const alamatUsaha = activePenyedia?.alamat_perusahaan || (activePenyedia as any)?.alamat || '-';
+  const kotaPenyedia = activePenyedia?.kota_penyedia || (activeDesa as any)?.kabupaten || '-';
 
   // Official resolution
-  const namaPka = activePka?.nama || 'PARSITO';
+  const namaPka = activePka?.nama || '-';
 
   // Activity & Job: bersihkan tag (dipilih) dan typo JalanLingkungan
   const rawNamaPekerjaan = activeTx.nama_pekerjaan || activeKegiatan?.nama_kegiatan || '';
@@ -225,9 +260,9 @@ export const PembelianLangsungPrintModal: React.FC<PembelianLangsungPrintModalPr
         .replace(/JalanLingkungan/g, 'Jalan Lingkungan')
         .replace(/\s+/g, ' ')
         .trim()
-    : 'Pengadaan barang dan jasa, Pengadaan Peralatan Kesehatan';
-  const namaKegiatan = activeKegiatan?.nama_kegiatan || 'Penyelenggaraan Pos Kesehatan Desa /Polindes Milik Desa(Obat, Insentif, KB, dsb)';
-  const uraianBelanja = activeTx.uraian_jenis_belanja || 'Pengadaan Peralatan Kesehatan';
+    : '-';
+  const namaKegiatan = activeKegiatan?.nama_kegiatan || activeTx.nama_pekerjaan || '-';
+  const uraianBelanja = activeTx.uraian_jenis_belanja || '-';
 
   // Numbering and urut
   const nomorUrutVal = activeTx?.nomor_urut || (activeTx as any)?.urutan || (initialTransaksi as any)?.nomor_urut || 1;
