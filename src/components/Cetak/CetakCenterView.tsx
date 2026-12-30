@@ -22,7 +22,12 @@ import {
 } from '../../types/pbj';
 import { spreadsheetService } from '../../services/spreadsheet';
 import { formatRupiah, tgl } from '../../utils/formatters';
-import { PenerimaanPrintModal, inferKategoriPenerimaan } from './PenerimaanPrintModal';
+import {
+  PenerimaanPrintModal,
+  inferKategoriPenerimaan,
+  getKategoriPenerimaanLabel,
+  getKategoriPenerimaanTone,
+} from './PenerimaanPrintModal';
 import {
   Printer,
   Search,
@@ -115,6 +120,7 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
       spreadsheetService.read<TransaksiItem>('PENGADAAN_ITEM'),
       spreadsheetService.read<Pejabat>('PEJABAT'),
       spreadsheetService.read<Libur>('LIBUR'),
+      spreadsheetService.read('PENGATURAN'),
     ])
       .then(([tx, txItems, pej, lib]) => {
         setTransaksiList(tx);
@@ -138,6 +144,7 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
       spreadsheetService.read<TransaksiItem>('PENGADAAN_ITEM'),
       spreadsheetService.read<Pejabat>('PEJABAT'),
       spreadsheetService.read<Libur>('LIBUR'),
+      spreadsheetService.read('PENGATURAN'),
     ])
       .then(([tx, txItems, pej, lib]) => {
         if (!mounted) return;
@@ -870,8 +877,8 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
                         <tr key={pen.id} className="hover:bg-[#F8FAFC] transition-colors">
                           <td className="px-4 py-3.5">
                             <StatusBadge
-                              tone={kat === 'TRANSPORT' ? 'info' : 'warning'}
-                              label={kat === 'TRANSPORT' ? 'Bantuan Transport' : 'Honorarium'}
+                              tone={getKategoriPenerimaanTone(kat)}
+                              label={getKategoriPenerimaanLabel(kat)}
                               size="sm"
                             />
                             <div className="text-xs text-[#475569] mt-1 num-tabular">
@@ -886,7 +893,7 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
                               {pen.kegiatan || pen.jenis || '-'}
                             </div>
                             <div className="text-xs text-[#475569] mt-0.5 num-tabular">
-                              {kat === 'HONORARIUM' && pen.sub_judul ? `${pen.sub_judul} · ` : ''}
+                              {kat !== 'TRANSPORT' && pen.sub_judul ? `${pen.sub_judul} · ` : ''}
                               Tarif PPh 21: {tarif}%
                             </div>
                           </td>
@@ -931,8 +938,8 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
                     <div key={pen.id} className="p-4 space-y-2.5 bg-white">
                       <div className="flex items-start justify-between gap-2">
                         <StatusBadge
-                          tone={kat === 'TRANSPORT' ? 'info' : 'warning'}
-                          label={kat === 'TRANSPORT' ? 'Bantuan Transport' : 'Honorarium'}
+                          tone={getKategoriPenerimaanTone(kat)}
+                          label={getKategoriPenerimaanLabel(kat)}
                           size="sm"
                         />
                         <span className="text-xs text-[#475569] num-tabular">{tgl(pen.tanggal)}</span>

@@ -1216,16 +1216,21 @@ class SpreadsheetService {
     }
   }
 
+  // Pengaturan values helper (sinkron dari cache lokal untuk render cepat)
+  public getPengaturanSync(kunci: string, defaultValue = ''): string {
+    const list = this.getLocalData<Pengaturan>('PENGATURAN');
+    const item = list.find((p) => String(p.kunci || '').trim() === kunci);
+    return item ? String(item.nilai ?? '') : defaultValue;
+  }
+
   // Pengaturan values helper
   public async getPengaturan(kunci: string, defaultValue = ''): Promise<string> {
-    const list = this.getLocalData<Pengaturan>('PENGATURAN');
-    const item = list.find((p) => p.kunci === kunci);
-    return item ? item.nilai : defaultValue;
+    return this.getPengaturanSync(kunci, defaultValue);
   }
 
   public async setPengaturan(kunci: string, nilai: string): Promise<void> {
     const list = this.getLocalData<Pengaturan>('PENGATURAN');
-    const index = list.findIndex((p) => p.kunci === kunci);
+    const index = list.findIndex((p) => String(p.kunci || '').trim() === kunci);
     if (index >= 0) {
       list[index].nilai = nilai;
     } else {
@@ -1235,7 +1240,7 @@ class SpreadsheetService {
 
     if (this.config.webhookUrl) {
       try {
-        await fetch(this.config.webhookUrl, {
+        const updateRes = await fetch(this.config.webhookUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
@@ -1244,8 +1249,29 @@ class SpreadsheetService {
             data: { kunci, nilai },
           }),
         });
+        let updated = updateRes.ok;
+        try {
+          const json = await updateRes.json();
+          if (json && json.ok === false) {
+            updated = false;
+          }
+        } catch {
+          // ignore non-json responses from Apps Script redirects
+        }
+        // Jika baris kunci belum ada di tab PENGATURAN spreadsheet, tambahkan otomatis (append)
+        if (!updated) {
+          await fetch(this.config.webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'append',
+              tab: 'PENGATURAN',
+              data: { kunci, nilai },
+            }),
+          });
+        }
       } catch (e) {
-        console.warn(e);
+        console.warn('Gagal menyinkronkan pengaturan ke cloud:', e);
       }
     }
   }

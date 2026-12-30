@@ -12,8 +12,12 @@ import {
   JenisPenerimaanKategori,
 } from '../../types/pbj';
 import { formatRibuan, parseDateFlexible, tgl } from '../../utils/formatters';
+import { spreadsheetService } from '../../services/spreadsheet';
 import { printOrSavePdf } from '../../utils/printHelper';
 import { Printer, X, FileSpreadsheet, CheckCircle2 } from 'lucide-react';
+
+export const PENGATURAN_KEY_SEKDES = 'penerimaan_sekretaris_desa';
+export const PENGATURAN_KEY_BENDAHARA = 'penerimaan_bendahara_desa';
 
 export interface PenerimaanPrintSheetProps {
   penerimaan: Penerimaan;
@@ -25,10 +29,47 @@ export interface PenerimaanPrintSheetProps {
 
 export function inferKategoriPenerimaan(p?: Partial<Penerimaan>): JenisPenerimaanKategori {
   if (!p) return 'HONORARIUM';
-  if (p.kategori === 'TRANSPORT' || p.kategori === 'HONORARIUM') return p.kategori;
+  if (
+    p.kategori === 'TRANSPORT' ||
+    p.kategori === 'HONORARIUM' ||
+    p.kategori === 'INSENTIF' ||
+    p.kategori === 'BARANG'
+  ) {
+    return p.kategori;
+  }
   const text = `${p.jenis || ''} ${p.kegiatan || ''}`.toLowerCase();
+  if (text.includes('insentif')) return 'INSENTIF';
+  if (text.includes('barang')) return 'BARANG';
   if (text.includes('transport')) return 'TRANSPORT';
   return 'HONORARIUM';
+}
+
+export function getKategoriPenerimaanLabel(kat: JenisPenerimaanKategori): string {
+  switch (kat) {
+    case 'TRANSPORT':
+      return 'Bantuan Transport';
+    case 'HONORARIUM':
+      return 'Honorarium';
+    case 'INSENTIF':
+      return 'Insentif';
+    case 'BARANG':
+      return 'Barang';
+  }
+}
+
+export function getKategoriPenerimaanTone(
+  kat: JenisPenerimaanKategori
+): 'info' | 'warning' | 'success' | 'neutral' {
+  switch (kat) {
+    case 'TRANSPORT':
+      return 'info';
+    case 'HONORARIUM':
+      return 'warning';
+    case 'INSENTIF':
+      return 'success';
+    case 'BARANG':
+      return 'neutral';
+  }
 }
 
 export function resolvePenandatanganPenerimaan(
@@ -64,21 +105,36 @@ export function resolvePenandatanganPenerimaan(
     // ignore storage parse error
   }
 
+  const cleanNonPlaceholder = (val: unknown, placeholder: string): string => {
+    const s = String(val ?? '').trim();
+    if (!s || s.toUpperCase() === placeholder.toUpperCase()) return '';
+    return s;
+  };
+
+  const cloudSekdes = String(
+    spreadsheetService.getPengaturanSync(PENGATURAN_KEY_SEKDES, '')
+  ).trim();
+  const cloudBendahara = String(
+    spreadsheetService.getPengaturanSync(PENGATURAN_KEY_BENDAHARA, '')
+  ).trim();
+
   return {
     kepalaDesa:
-      String(penerimaan?.kepala_desa ?? '').trim() ||
+      cleanNonPlaceholder(penerimaan?.kepala_desa, 'KEPALA DESA') ||
       String(kadesPejabat?.nama ?? '').trim() ||
       String(profilDesa.kepala_desa ?? '').trim() ||
       'KEPALA DESA',
     sekretarisDesa:
-      String(penerimaan?.sekretaris_desa ?? '').trim() ||
+      cleanNonPlaceholder(penerimaan?.sekretaris_desa, 'SEKRETARIS DESA') ||
+      cloudSekdes ||
       String(sekdesPejabat?.nama ?? '').trim() ||
-      String(savedLocal.sekretaris_desa ?? '').trim() ||
+      cleanNonPlaceholder(savedLocal.sekretaris_desa, 'SEKRETARIS DESA') ||
       'SEKRETARIS DESA',
     bendaharaDesa:
-      String(penerimaan?.bendahara_desa ?? '').trim() ||
+      cleanNonPlaceholder(penerimaan?.bendahara_desa, 'BENDAHARA DESA') ||
+      cloudBendahara ||
       String(bendaharaPejabat?.nama ?? '').trim() ||
-      String(savedLocal.bendahara_desa ?? '').trim() ||
+      cleanNonPlaceholder(savedLocal.bendahara_desa, 'BENDAHARA DESA') ||
       'BENDAHARA DESA',
   };
 }
@@ -92,6 +148,8 @@ export const PenerimaanPrintSheet: React.FC<PenerimaanPrintSheetProps> = ({
 }) => {
   const kategori = inferKategoriPenerimaan(penerimaan);
   const isTransport = kategori === 'TRANSPORT';
+  const isInsentif = kategori === 'INSENTIF';
+  const isBarang = kategori === 'BARANG';
 
   const namaDesa = String(profilDesa.nama_desa || 'PONCOL').replace(/^Desa\s+/i, '').trim();
   const kecamatan = String(profilDesa.kecamatan || 'PONCOL').trim();
@@ -204,6 +262,34 @@ export const PenerimaanPrintSheet: React.FC<PenerimaanPrintSheetProps> = ({
               {kabupaten.toUpperCase()}
             </div>
           </>
+        ) : isInsentif ? (
+          <>
+            <div className="text-[11pt]">
+              {subJudulHonor
+                ? `DAFTAR PENERIMAAN INSENTIF ${subJudulHonor}`
+                : 'DAFTAR PENERIMAAN INSENTIF'}
+            </div>
+            <div className="text-[11pt]">{kegiatanHonorLine}</div>
+            <div className="text-[11pt]">
+              DESA {namaDesa.toUpperCase()} KECAMATAN {kecamatan.toUpperCase()} KABUPATEN{' '}
+              {kabupaten.toUpperCase()}
+            </div>
+            <div className="text-[11pt]">TAHUN {tahunDoc}</div>
+          </>
+        ) : isBarang ? (
+          <>
+            <div className="text-[11pt]">
+              {subJudulHonor
+                ? `DAFTAR PENERIMAAN BARANG/${subJudulHonor}`
+                : 'DAFTAR PENERIMAAN BARANG'}
+            </div>
+            <div className="text-[11pt]">{kegiatanHonorLine}</div>
+            <div className="text-[11pt]">
+              DESA {namaDesa.toUpperCase()} KECAMATAN {kecamatan.toUpperCase()} KABUPATEN{' '}
+              {kabupaten.toUpperCase()}
+            </div>
+            <div className="text-[11pt]">TAHUN {tahunDoc}</div>
+          </>
         ) : (
           <>
             <div className="text-[11pt]">
@@ -231,12 +317,18 @@ export const PenerimaanPrintSheet: React.FC<PenerimaanPrintSheetProps> = ({
             <th className="border border-black px-1.5 py-1.5 w-[4%]">NO</th>
             <th className="border border-black px-2 py-1.5 w-[22%]">NAMA</th>
             <th className="border border-black px-2 py-1.5 w-[15%]">
-              {isTransport ? 'KEDUDUKAN' : 'UNSUR'}
+              {isTransport
+                ? 'KEDUDUKAN'
+                : isBarang
+                ? 'KEDUDUKAN / ALAMAT'
+                : isInsentif
+                ? 'UNSUR / JABATAN'
+                : 'UNSUR'}
             </th>
             <th className="border border-black px-2 py-1.5 w-[13%]">PENERIMAAN</th>
             <th className="border border-black px-2 py-1.5 w-[11%]">PPH 21</th>
             <th className="border border-black px-2 py-1.5 w-[15%] leading-tight">
-              {isTransport ? (
+              {isTransport || isBarang ? (
                 <>
                   JUMLAH
                   <br />
@@ -383,12 +475,24 @@ export const PenerimaanPrintModal: React.FC<PenerimaanPrintModalProps> = ({
   const labelKategori =
     kategori === 'TRANSPORT'
       ? 'Daftar Penerimaan Bantuan Transport'
+      : kategori === 'INSENTIF'
+      ? 'Daftar Penerimaan Insentif'
+      : kategori === 'BARANG'
+      ? penerimaan.sub_judul
+        ? `Daftar Penerimaan Barang/${penerimaan.sub_judul}`
+        : 'Daftar Penerimaan Barang'
       : 'Daftar Penerimaan Honorarium';
 
   const handlePrint = async () => {
     setIsProcessingPdf(true);
     const titleSlug =
-      kategori === 'TRANSPORT' ? 'Daftar_Penerimaan_Transport' : 'Daftar_Penerimaan_Honorarium';
+      kategori === 'TRANSPORT'
+        ? 'Daftar_Penerimaan_Transport'
+        : kategori === 'INSENTIF'
+        ? 'Daftar_Penerimaan_Insentif'
+        : kategori === 'BARANG'
+        ? 'Daftar_Penerimaan_Barang'
+        : 'Daftar_Penerimaan_Honorarium';
     const ok = await printOrSavePdf({
       elementId: 'printable-area-penerimaan',
       documentTitle: `${titleSlug}_${penerimaan.kegiatan || penerimaan.jenis || 'Desa'}`,

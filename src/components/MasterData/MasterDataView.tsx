@@ -11,6 +11,10 @@ import {
 } from '../../types/pbj';
 import { spreadsheetService, formatKodeIfDate } from '../../services/spreadsheet';
 import {
+  PENGATURAN_KEY_SEKDES,
+  PENGATURAN_KEY_BENDAHARA,
+} from '../Cetak/PenerimaanPrintModal';
+import {
   Search,
   Plus,
   Pencil,
@@ -106,6 +110,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({ onProfilUpdated 
 
   const [dataList, setDataList] = useState<any[]>([]);
   const [_profilDesa, setProfilDesa] = useState<ProfilDesa | null>(null);
+  const [sekretarisDesaDefault, setSekretarisDesaDefault] = useState('');
+  const [bendaharaDesaDefault, setBendaharaDesaDefault] = useState('');
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -135,9 +141,27 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({ onProfilUpdated 
     setIsInitialLoading(true);
     try {
       if (activeTab === 'PROFIL_DESA') {
-        const profil = await spreadsheetService.getProfilDesa();
+        const [profil] = await Promise.all([
+          spreadsheetService.getProfilDesa(),
+          spreadsheetService.read('PENGATURAN'),
+        ]);
         setProfilDesa(profil);
         setFormData(profil);
+        let fallbackLocal: { sekretaris_desa?: string; bendahara_desa?: string } = {};
+        try {
+          const raw = localStorage.getItem('pbj_desa_penerimaan_penandatangan');
+          if (raw) fallbackLocal = JSON.parse(raw);
+        } catch {
+          // ignore
+        }
+        setSekretarisDesaDefault(
+          spreadsheetService.getPengaturanSync(PENGATURAN_KEY_SEKDES, '') ||
+            String(fallbackLocal.sekretaris_desa || '').trim()
+        );
+        setBendaharaDesaDefault(
+          spreadsheetService.getPengaturanSync(PENGATURAN_KEY_BENDAHARA, '') ||
+            String(fallbackLocal.bendahara_desa || '').trim()
+        );
       } else {
         const rows = await spreadsheetService.read(activeTab as TabName);
         setDataList(rows);
@@ -302,6 +326,23 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({ onProfilUpdated 
     try {
       if (activeTab === 'PROFIL_DESA') {
         const res = await spreadsheetService.saveProfilDesa(formData as ProfilDesa);
+        const sekdesClean = sekretarisDesaDefault.trim();
+        const bendaharaClean = bendaharaDesaDefault.trim();
+        await Promise.all([
+          spreadsheetService.setPengaturan(PENGATURAN_KEY_SEKDES, sekdesClean),
+          spreadsheetService.setPengaturan(PENGATURAN_KEY_BENDAHARA, bendaharaClean),
+        ]);
+        try {
+          localStorage.setItem(
+            'pbj_desa_penerimaan_penandatangan',
+            JSON.stringify({
+              sekretaris_desa: sekdesClean,
+              bendahara_desa: bendaharaClean,
+            })
+          );
+        } catch {
+          // ignore
+        }
         if (res.success) {
           toastSuccess(res.message || 'Profil desa berhasil disimpan ke Basis Data Cloud.');
           if (onProfilUpdated) onProfilUpdated();
@@ -1246,6 +1287,50 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({ onProfilUpdated 
                     placeholder="desa.id"
                     className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm lowercase bg-white disabled:bg-[#F1F5F9]"
                   />
+                </div>
+              </div>
+
+              {/* Penandatangan Default Daftar Penerimaan (disimpan di tab PENGATURAN cloud) */}
+              <div className="pt-4 border-t border-[#E2E8F0] space-y-3">
+                <div>
+                  <h4 className="text-sm font-bold text-[#0F172A]">
+                    Penandatangan Default Daftar Penerimaan
+                  </h4>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Otomatis mengisi kolom penandatangan di semua Daftar Penerimaan (Transport, Honorarium, Insentif, dan Barang) di seluruh perangkat. Nama Kepala Desa diambil dari kolom Kepala Desa di atas.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="profil-sekdes" className="block text-sm font-semibold text-[#0F172A] mb-1.5">
+                      Sekretaris Desa (Koordinator PPKD)
+                    </label>
+                    <input
+                      id="profil-sekdes"
+                      type="text"
+                      disabled={!isAdmin}
+                      value={sekretarisDesaDefault}
+                      onChange={(e) => setSekretarisDesaDefault(e.target.value)}
+                      placeholder="Nama Lengkap Sekretaris Desa"
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white disabled:bg-[#F1F5F9]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="profil-bendahara" className="block text-sm font-semibold text-[#0F172A] mb-1.5">
+                      Bendahara Desa
+                    </label>
+                    <input
+                      id="profil-bendahara"
+                      type="text"
+                      disabled={!isAdmin}
+                      value={bendaharaDesaDefault}
+                      onChange={(e) => setBendaharaDesaDefault(e.target.value)}
+                      placeholder="Nama Lengkap Bendahara Desa"
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white disabled:bg-[#F1F5F9]"
+                    />
+                  </div>
                 </div>
               </div>
 

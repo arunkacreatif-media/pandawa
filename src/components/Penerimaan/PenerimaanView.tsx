@@ -26,6 +26,8 @@ import {
   PenerimaanPrintModal,
   inferKategoriPenerimaan,
   resolvePenandatanganPenerimaan,
+  getKategoriPenerimaanLabel,
+  getKategoriPenerimaanTone,
 } from '../Cetak/PenerimaanPrintModal';
 import {
   Plus,
@@ -36,6 +38,8 @@ import {
   Users,
   Wallet,
   Award,
+  Coins,
+  Package,
   Check,
   FileSpreadsheet,
   Rows3,
@@ -73,8 +77,59 @@ const HONOR_SUB_PRESETS = [
   'MODERATOR / NOTULIS',
 ];
 
+const INSENTIF_SUB_PRESETS = [
+  'RT / RW',
+  'KADER POSYANDU',
+  'LINMAS',
+  'GURU PAUD / NGAJI',
+];
+
+const BARANG_SUB_PRESETS = [
+  'SEMBAKO',
+  'SERAGAM',
+  'BIBIT / PUPUK',
+  'ALAT TULIS / PERALATAN',
+];
+
 const PPH_PRESETS = [0, 5, 6, 15];
 const LIST_PAGE_SIZE = 8;
+
+const getSubPresets = (kat: JenisPenerimaanKategori): string[] => {
+  if (kat === 'INSENTIF') return INSENTIF_SUB_PRESETS;
+  if (kat === 'BARANG') return BARANG_SUB_PRESETS;
+  return HONOR_SUB_PRESETS;
+};
+
+const getDefaultSubJudul = (kat: JenisPenerimaanKategori): string => {
+  if (kat === 'HONORARIUM') return 'NARASUMBER';
+  if (kat === 'INSENTIF') return 'RT / RW';
+  if (kat === 'BARANG') return '';
+  return '';
+};
+
+const getRoleColLabel = (kat: JenisPenerimaanKategori): string => {
+  if (kat === 'TRANSPORT') return 'Kedudukan';
+  if (kat === 'BARANG') return 'Kedudukan / Alamat';
+  if (kat === 'INSENTIF') return 'Unsur / Jabatan';
+  return 'Unsur';
+};
+
+const getRolePlaceholder = (kat: JenisPenerimaanKategori): string => {
+  if (kat === 'TRANSPORT') return 'Ketua / Wakil / Anggota';
+  if (kat === 'BARANG') return 'RT / RW / Alamat / Jabatan';
+  if (kat === 'INSENTIF') return 'Ketua RT / Kader / Linmas';
+  return 'Pemdes / BPD / Kecamatan';
+};
+
+const getNetColLabel = (kat: JenisPenerimaanKategori, full = false): string => {
+  if (kat === 'TRANSPORT' || kat === 'BARANG') {
+    return full ? 'Jumlah Penerimaan' : 'Jml Diterima';
+  }
+  return full ? 'Penerimaan Bersih' : 'Bersih';
+};
+
+const getTotalRowLabel = (kat: JenisPenerimaanKategori): string =>
+  kat === 'TRANSPORT' ? 'JUMLAH' : 'TOTAL';
 
 export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
   profilDesa,
@@ -137,6 +192,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
         spreadsheetService.read<Penerimaan>('PENERIMAAN'),
         spreadsheetService.read<PenerimaanPeserta>('PENERIMAAN_PESERTA'),
         spreadsheetService.read<Pejabat>('PEJABAT'),
+        spreadsheetService.read('PENGATURAN'),
       ]);
       setPenerimaanList(pen);
       setPesertaList(pes);
@@ -179,9 +235,9 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
 
   const initPenandatanganDefaults = (existing?: Penerimaan) => {
     const resolved = resolvePenandatanganPenerimaan(existing, profilDesa, pejabatList);
-    setKepalaDesaNama(String(existing?.kepala_desa ?? '').trim() || resolved.kepalaDesa);
-    setSekretarisDesaNama(String(existing?.sekretaris_desa ?? '').trim() || resolved.sekretarisDesa);
-    setBendaharaDesaNama(String(existing?.bendahara_desa ?? '').trim() || resolved.bendaharaDesa);
+    setKepalaDesaNama(resolved.kepalaDesa);
+    setSekretarisDesaNama(resolved.sekretarisDesa);
+    setBendaharaDesaNama(resolved.bendaharaDesa);
   };
 
   const makeRowId = (idx: number) =>
@@ -198,11 +254,11 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
     setKategori(chosen);
     setEditingId(null);
     setKegiatanJudul(String(kegiatanList[0]?.nama_kegiatan ?? ''));
-    setSubJudul(chosen === 'HONORARIUM' ? 'NARASUMBER' : '');
+    setSubJudul(getDefaultSubJudul(chosen));
     setTahunDok(String(profilDesa.tahun || todayIso.slice(0, 4)));
     setTanggalIso(todayIso);
     setTanggalBayarIso(todayIso);
-    setTarifPph21(5);
+    setTarifPph21(chosen === 'INSENTIF' || chosen === 'BARANG' ? 0 : 5);
     setNominalMassal(0);
     initPenandatanganDefaults();
 
@@ -230,11 +286,11 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
     setEditingId(record.id);
     setKategori(inferred);
     setKegiatanJudul(String(record.kegiatan ?? ''));
-    setSubJudul(String(record.sub_judul ?? (inferred === 'HONORARIUM' ? 'NARASUMBER' : '')));
+    setSubJudul(String(record.sub_judul ?? getDefaultSubJudul(inferred)));
     setTahunDok(String(record.tahun || tglIso.slice(0, 4) || profilDesa.tahun || '2026'));
     setTanggalIso(tglIso);
     setTanggalBayarIso(tglBayarIso);
-    setTarifPph21(Number(record.tarif_pph21 ?? 5));
+    setTarifPph21(Number(record.tarif_pph21 ?? (inferred === 'INSENTIF' || inferred === 'BARANG' ? 0 : 5)));
     setNominalMassal(0);
     initPenandatanganDefaults(record);
 
@@ -395,6 +451,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
       const jenisLabel =
         kategori === 'TRANSPORT'
           ? 'Daftar Penerimaan Bantuan Transport'
+          : kategori === 'INSENTIF'
+          ? subJudulClean
+            ? `Daftar Penerimaan Insentif ${subJudulClean}`
+            : 'Daftar Penerimaan Insentif'
+          : kategori === 'BARANG'
+          ? subJudulClean
+            ? `Daftar Penerimaan Barang/${subJudulClean}`
+            : 'Daftar Penerimaan Barang'
           : subJudulClean
           ? `Daftar Penerimaan Honorarium ${subJudulClean}`
           : 'Daftar Penerimaan Honorarium';
@@ -404,7 +468,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
         kegiatan: kegiatanClean,
         jenis: jenisLabel,
         kategori,
-        sub_judul: kategori === 'HONORARIUM' ? subJudulClean.toUpperCase() : '',
+        sub_judul: kategori === 'TRANSPORT' ? '' : subJudulClean.toUpperCase(),
         tahun: tahunClean || String(tanggalIso).slice(0, 4) || String(profilDesa.tahun || '2026'),
         tanggal: tanggalFormatted,
         tanggal_bayar: tanggalBayarFormatted,
@@ -570,7 +634,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
             Daftar Penerimaan Kegiatan Desa
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
-            Pilih format Bantuan Transport atau Honorarium, susun tabel penerima beserta PPh 21, lalu pratinjau dan cetak A4.
+            Pilih format Transport, Honorarium, Insentif, atau Barang/..., susun tabel penerima beserta PPh 21, lalu pratinjau dan cetak A4.
           </p>
         </div>
 
@@ -728,6 +792,108 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 <span className="group-hover:translate-x-0.5 transition-transform">Lanjut →</span>
               </div>
             </button>
+
+            {/* PILIHAN 3: INSENTIF */}
+            <button
+              type="button"
+              onClick={() => handleSelectTypeForNew('INSENTIF')}
+              className="text-left bg-white border border-[#E2E8F0] hover:border-[#1B4D3E] rounded-xl p-5 transition-all hover:shadow-sm flex flex-col justify-between group cursor-pointer"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="p-2.5 rounded-lg bg-[#ECFDF5] text-[#047857]">
+                    <Coins className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <StatusBadge tone="success" label="Format 3 · Insentif" size="sm" />
+                </div>
+
+                <div>
+                  <h4 className="text-base font-bold text-[#0F172A] group-hover:text-[#1B4D3E]">
+                    Daftar Penerimaan Insentif
+                  </h4>
+                  <p className="text-sm text-[#475569] mt-1 leading-relaxed">
+                    Untuk insentif RT/RW, Kader Posyandu, Linmas, Guru PAUD/Ngaji, atau penerima insentif desa lainnya.
+                  </p>
+                </div>
+
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3 space-y-1.5">
+                  <div className="text-[11px] font-bold text-center text-[#334155] uppercase">
+                    DAFTAR PENERIMAAN INSENTIF [RT/RW / KADER] · TAHUN
+                  </div>
+                  <div className="grid grid-cols-7 gap-1 text-[10px] font-bold text-center border border-[#CBD5E1] bg-white py-1.5 px-1 text-[#334155]">
+                    <span>NO</span>
+                    <span>NAMA</span>
+                    <span>UNSUR</span>
+                    <span>PENERIMAAN</span>
+                    <span>PPH 21</span>
+                    <span>BERSIH</span>
+                    <span>TTD</span>
+                  </div>
+                  <div className="text-xs text-[#475569] flex items-center justify-between flex-wrap gap-1 pt-0.5">
+                    <span>
+                      Baris Total: <strong>TOTAL</strong>
+                    </span>
+                    <span>Tanda Tangan: PKPKD · PPKD · Bendahara</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 pt-3 border-t border-[#E2E8F0] flex items-center justify-between text-sm font-semibold text-[#1B4D3E]">
+                <span>Buat Daftar Penerimaan Insentif</span>
+                <span className="group-hover:translate-x-0.5 transition-transform">Lanjut →</span>
+              </div>
+            </button>
+
+            {/* PILIHAN 4: BARANG/... */}
+            <button
+              type="button"
+              onClick={() => handleSelectTypeForNew('BARANG')}
+              className="text-left bg-white border border-[#E2E8F0] hover:border-[#1B4D3E] rounded-xl p-5 transition-all hover:shadow-sm flex flex-col justify-between group cursor-pointer"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="p-2.5 rounded-lg bg-[#F1F5F9] text-[#334155]">
+                    <Package className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <StatusBadge tone="neutral" label="Format 4 · Barang/..." size="sm" />
+                </div>
+
+                <div>
+                  <h4 className="text-base font-bold text-[#0F172A] group-hover:text-[#1B4D3E]">
+                    Daftar Penerimaan Barang/......
+                  </h4>
+                  <p className="text-sm text-[#475569] mt-1 leading-relaxed">
+                    Untuk tanda terima penyaluran barang, sembako, seragam, bibit/pupuk, atau bantuan barang lainnya (judul dapat disesuaikan).
+                  </p>
+                </div>
+
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3 space-y-1.5">
+                  <div className="text-[11px] font-bold text-center text-[#334155] uppercase">
+                    DAFTAR PENERIMAAN BARANG/[JENIS BARANG] · TAHUN
+                  </div>
+                  <div className="grid grid-cols-7 gap-1 text-[10px] font-bold text-center border border-[#CBD5E1] bg-white py-1.5 px-1 text-[#334155]">
+                    <span>NO</span>
+                    <span>NAMA</span>
+                    <span>ALAMAT</span>
+                    <span>PENERIMAAN</span>
+                    <span>PPH 21</span>
+                    <span>JUMLAH</span>
+                    <span>TTD</span>
+                  </div>
+                  <div className="text-xs text-[#475569] flex items-center justify-between flex-wrap gap-1 pt-0.5">
+                    <span>
+                      Baris Total: <strong>TOTAL</strong>
+                    </span>
+                    <span>Tanda Tangan: PKPKD · PPKD · Bendahara</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 pt-3 border-t border-[#E2E8F0] flex items-center justify-between text-sm font-semibold text-[#1B4D3E]">
+                <span>Buat Daftar Penerimaan Barang/...</span>
+                <span className="group-hover:translate-x-0.5 transition-transform">Lanjut →</span>
+              </div>
+            </button>
           </div>
         </div>
       )}
@@ -743,7 +909,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 onClick={() => setStep('choose_type')}
                 className="px-3 py-1.5 rounded-lg bg-[#E6F0EC] text-[#1B4D3E] font-medium hover:underline cursor-pointer"
               >
-                1. {kategori === 'TRANSPORT' ? 'Bantuan Transport' : 'Honorarium'}
+                1. {getKategoriPenerimaanLabel(kategori)}
               </button>
               <span className="text-[#64748B]" aria-hidden="true">
                 →
@@ -759,7 +925,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               </span>
             </div>
 
-            <div className="inline-flex rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-1 text-sm">
+            <div className="inline-flex flex-wrap rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-1 text-xs sm:text-sm gap-0.5">
               <button
                 type="button"
                 onClick={() => setKategori('TRANSPORT')}
@@ -769,7 +935,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     : 'text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
-                Bantuan Transport
+                Transport
               </button>
               <button
                 type="button"
@@ -779,11 +945,36 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 }}
                 className={`px-3 py-1.5 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
                   kategori === 'HONORARIUM'
-                    ? 'bg-white text-[#1B4D3E] shadow-2xs font-semibold'
+                    ? 'bg-white text-[#B45309] shadow-2xs font-semibold'
                     : 'text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 Honorarium
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setKategori('INSENTIF');
+                  if (!subJudul.trim()) setSubJudul('RT / RW');
+                }}
+                className={`px-3 py-1.5 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  kategori === 'INSENTIF'
+                    ? 'bg-white text-[#047857] shadow-2xs font-semibold'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                Insentif
+              </button>
+              <button
+                type="button"
+                onClick={() => setKategori('BARANG')}
+                className={`px-3 py-1.5 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  kategori === 'BARANG'
+                    ? 'bg-white text-[#0F172A] shadow-2xs font-semibold'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                Barang/...
               </button>
             </div>
           </div>
@@ -836,6 +1027,10 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   placeholder={
                     kategori === 'TRANSPORT'
                       ? 'Contoh: RAPAT KOORDINASI BPD TAHUN 2026'
+                      : kategori === 'INSENTIF'
+                      ? 'Contoh: PENYALURAN INSENTIF RT/RW TAHUN 2026'
+                      : kategori === 'BARANG'
+                      ? 'Contoh: PENYALURAN BANTUAN SEMBAKO / SERAGAM TAHUN 2026'
                       : 'Contoh: MUSYAWARAH DESA KHUSUS BLT DD 2026'
                   }
                   className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm font-medium bg-white text-[#0F172A]"
@@ -843,25 +1038,45 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               </div>
             </div>
 
-            {kategori === 'HONORARIUM' && (
+            {kategori !== 'TRANSPORT' && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2">
                   <label
                     htmlFor="pen-sub-judul"
                     className="block text-sm font-semibold text-[#0F172A] mb-1.5"
                   >
-                    Peruntukan Honorarium (Sub-Judul)
+                    {kategori === 'INSENTIF'
+                      ? 'Peruntukan Insentif (Sub-Judul)'
+                      : kategori === 'BARANG'
+                      ? 'Jenis / Keterangan Barang setelah "Barang/" (Sub-Judul)'
+                      : 'Peruntukan Honorarium (Sub-Judul)'}
                   </label>
                   <input
                     id="pen-sub-judul"
                     type="text"
                     value={subJudul}
                     onChange={(e) => setSubJudul(e.target.value)}
-                    placeholder="Contoh: NARASUMBER (kosongkan jika hanya DAFTAR PENERIMAAN HONORARIUM)"
+                    placeholder={
+                      kategori === 'INSENTIF'
+                        ? 'Contoh: RT / RW, KADER POSYANDU (kosongkan jika hanya DAFTAR PENERIMAAN INSENTIF)'
+                        : kategori === 'BARANG'
+                        ? 'Contoh: SEMBAKO, SERAGAM, BIBIT (tercetak: DAFTAR PENERIMAAN BARANG/...)'
+                        : 'Contoh: NARASUMBER (kosongkan jika hanya DAFTAR PENERIMAAN HONORARIUM)'
+                    }
                     className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white text-[#0F172A]"
                   />
+                  {kategori === 'BARANG' && (
+                    <span className="text-xs text-[#475569] mt-1 block">
+                      Judul tercetak:{' '}
+                      <strong className="uppercase">
+                        {subJudul.trim()
+                          ? `DAFTAR PENERIMAAN BARANG/${subJudul.trim().toUpperCase()}`
+                          : 'DAFTAR PENERIMAAN BARANG'}
+                      </strong>
+                    </span>
+                  )}
                   <div className="flex flex-wrap gap-1.5 mt-2">
-                    {HONOR_SUB_PRESETS.map((preset) => (
+                    {getSubPresets(kategori).map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -986,15 +1201,20 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
 
           {/* Section B: Penandatangan 3 Kolom */}
           <div className="space-y-3 pt-4 border-t border-[#E2E8F0]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-              B. Penandatangan Dokumen (PKPKD · Koordinator PPKD · Bendahara Desa)
-            </h3>
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                B. Penandatangan Dokumen (PKPKD · Koordinator PPKD · Bendahara Desa)
+              </h3>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Otomatis terisi dari Master Data &gt; Profil Desa. Tetap dapat diubah khusus untuk dokumen ini bila ada pergantian atau Plt.
+              </p>
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-1.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
                 <label
                   htmlFor="pen-kades"
-                  className="block text-xs font-semibold text-[#334155]"
+                  className="block text-xs font-semibold text-[#334155] leading-snug"
                 >
                   Mengetahui · Kepala Desa (PKPKD)
                 </label>
@@ -1004,14 +1224,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   value={kepalaDesaNama}
                   onChange={(e) => setKepalaDesaNama(e.target.value)}
                   placeholder="Nama Kepala Desa"
-                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A]"
+                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
                 />
               </div>
 
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-1.5">
+              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
                 <label
                   htmlFor="pen-sekdes"
-                  className="block text-xs font-semibold text-[#334155]"
+                  className="block text-xs font-semibold text-[#334155] leading-snug"
                 >
                   Setuju dibayar · Sekretaris Desa (PPKD)
                 </label>
@@ -1021,14 +1241,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   value={sekretarisDesaNama}
                   onChange={(e) => setSekretarisDesaNama(e.target.value)}
                   placeholder="Nama Sekretaris Desa"
-                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A]"
+                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
                 />
               </div>
 
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl space-y-1.5">
+              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
                 <label
                   htmlFor="pen-bendahara"
-                  className="block text-xs font-semibold text-[#334155]"
+                  className="block text-xs font-semibold text-[#334155] leading-snug"
                 >
                   Lunas Dibayar · Bendahara Desa
                 </label>
@@ -1038,7 +1258,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   value={bendaharaDesaNama}
                   onChange={(e) => setBendaharaDesaNama(e.target.value)}
                   placeholder="Nama Bendahara Desa"
-                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A]"
+                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
                 />
               </div>
             </div>
@@ -1049,10 +1269,10 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-                  C. Susun Tabel Penerima ({kategori === 'TRANSPORT' ? 'Bantuan Transport' : 'Honorarium'})
+                  C. Susun Tabel Penerima ({getKategoriPenerimaanLabel(kategori)})
                 </h3>
                 <p className="text-sm text-[#475569] mt-0.5">
-                  Isi nama, {kategori === 'TRANSPORT' ? 'kedudukan' : 'unsur'}, dan nominal — atau biarkan kosong untuk membuat formulir tanda tangan siap tulis tangan.
+                  Isi nama, {getRoleColLabel(kategori).toLowerCase()}, dan nominal — atau biarkan kosong untuk membuat formulir tanda tangan siap tulis tangan.
                 </p>
               </div>
 
@@ -1158,14 +1378,10 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   <tr>
                     <th className="px-3 py-3 w-12 text-center">No</th>
                     <th className="px-3 py-3 w-[28%]">Nama</th>
-                    <th className="px-3 py-3 w-[22%]">
-                      {kategori === 'TRANSPORT' ? 'Kedudukan' : 'Unsur'}
-                    </th>
+                    <th className="px-3 py-3 w-[22%]">{getRoleColLabel(kategori)}</th>
                     <th className="px-3 py-3 w-[16%] text-right">Penerimaan (Rp)</th>
                     <th className="px-3 py-3 w-[13%] text-right">PPh 21 ({tarifPph21}%)</th>
-                    <th className="px-3 py-3 w-[14%] text-right">
-                      {kategori === 'TRANSPORT' ? 'Jml Diterima' : 'Bersih'}
-                    </th>
+                    <th className="px-3 py-3 w-[14%] text-right">{getNetColLabel(kategori)}</th>
                     <th className="px-3 py-3 w-14 text-center">Hapus</th>
                   </tr>
                 </thead>
@@ -1192,14 +1408,10 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                         <td className="px-3 py-2">
                           <input
                             type="text"
-                            aria-label={`${kategori === 'TRANSPORT' ? 'Kedudukan' : 'Unsur'} baris ${idx + 1}`}
+                            aria-label={`${getRoleColLabel(kategori)} baris ${idx + 1}`}
                             value={row.kedudukan}
                             onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
-                            placeholder={
-                              kategori === 'TRANSPORT'
-                                ? 'Ketua / Wakil / Anggota'
-                                : 'Pemdes / BPD / Kecamatan'
-                            }
+                            placeholder={getRolePlaceholder(kategori)}
                             className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
                           />
                         </td>
@@ -1242,7 +1454,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 <tfoot className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] font-bold text-sm sticky bottom-0">
                   <tr>
                     <td colSpan={3} className="px-3 py-3 text-center uppercase text-[#334155]">
-                      {kategori === 'TRANSPORT' ? 'JUMLAH' : 'TOTAL'}
+                      {getTotalRowLabel(kategori)}
                     </td>
                     <td className="px-3 py-3 text-right num-tabular text-[#0F172A]">
                       {builderTotals.bruto > 0 ? formatRupiah(builderTotals.bruto) : '-'}
@@ -1301,18 +1513,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     </div>
                     <div>
                       <label htmlFor={`m-ked-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
-                        {kategori === 'TRANSPORT' ? 'Kedudukan' : 'Unsur'}
+                        {getRoleColLabel(kategori)}
                       </label>
                       <input
                         id={`m-ked-${row.id}`}
                         type="text"
                         value={row.kedudukan}
                         onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
-                        placeholder={
-                          kategori === 'TRANSPORT'
-                            ? 'Ketua / Wakil / Anggota'
-                            : 'Pemdes / BPD / Kecamatan'
-                        }
+                        placeholder={getRolePlaceholder(kategori)}
                         className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
                       />
                     </div>
@@ -1341,7 +1549,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                       </div>
                       <div className="text-right">
                         <span className="text-[#475569] block">
-                          {kategori === 'TRANSPORT' ? 'Jumlah Penerimaan' : 'Penerimaan Bersih'}
+                          {getNetColLabel(kategori, true)}
                         </span>
                         <strong className="text-[#1B4D3E]">
                           {bruto > 0 ? formatRupiah(bersih) : '-'}
@@ -1465,11 +1673,11 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               </div>
 
               {/* Filter Kategori */}
-              <div className="grid grid-cols-3 gap-1 bg-[#F1F5F9] p-1 rounded-lg text-xs">
+              <div className="flex flex-wrap gap-1 bg-[#F1F5F9] p-1 rounded-lg text-xs">
                 <button
                   type="button"
                   onClick={() => setFilterKategori('ALL')}
-                  className={`py-2 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 min-w-[54px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     filterKategori === 'ALL'
                       ? 'bg-white text-[#0F172A] shadow-2xs font-semibold'
                       : 'text-[#475569] hover:text-[#0F172A]'
@@ -1480,7 +1688,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('TRANSPORT')}
-                  className={`py-2 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 min-w-[66px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     filterKategori === 'TRANSPORT'
                       ? 'bg-white text-[#1B4D3E] shadow-2xs font-semibold'
                       : 'text-[#475569] hover:text-[#0F172A]'
@@ -1491,13 +1699,35 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('HONORARIUM')}
-                  className={`py-2 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 min-w-[74px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     filterKategori === 'HONORARIUM'
                       ? 'bg-white text-[#B45309] shadow-2xs font-semibold'
                       : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Honorarium
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterKategori('INSENTIF')}
+                  className={`flex-1 min-w-[60px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    filterKategori === 'INSENTIF'
+                      ? 'bg-white text-[#047857] shadow-2xs font-semibold'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Insentif
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterKategori('BARANG')}
+                  className={`flex-1 min-w-[58px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    filterKategori === 'BARANG'
+                      ? 'bg-white text-[#0F172A] shadow-2xs font-semibold'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Barang
                 </button>
               </div>
 
@@ -1509,7 +1739,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     description={
                       searchQuery
                         ? `Tidak ada berkas yang cocok dengan "${searchQuery}".`
-                        : 'Buat daftar penerimaan transport atau honorarium baru.'
+                        : 'Buat daftar penerimaan transport, honorarium, insentif, atau barang baru.'
                     }
                     action={
                       <button
@@ -1552,11 +1782,15 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap mb-1">
                               <StatusBadge
-                                tone={kat === 'TRANSPORT' ? 'info' : 'warning'}
-                                label={kat === 'TRANSPORT' ? 'Transport' : 'Honorarium'}
+                                tone={getKategoriPenerimaanTone(kat)}
+                                label={
+                                  kat === 'TRANSPORT'
+                                    ? 'Transport'
+                                    : getKategoriPenerimaanLabel(kat)
+                                }
                                 size="sm"
                               />
-                              {kat === 'HONORARIUM' && p.sub_judul && (
+                              {kat !== 'TRANSPORT' && p.sub_judul && (
                                 <span className="text-xs text-[#475569] font-medium truncate">
                                   {p.sub_judul}
                                 </span>
@@ -1622,11 +1856,15 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <StatusBadge
-                          tone={activeKategori === 'TRANSPORT' ? 'info' : 'warning'}
+                          tone={getKategoriPenerimaanTone(activeKategori)}
                           label={
                             activeKategori === 'TRANSPORT'
                               ? 'Bantuan Transport'
-                              : `Honorarium ${activePenerimaan.sub_judul || ''}`.trim()
+                              : activeKategori === 'BARANG'
+                              ? activePenerimaan.sub_judul
+                                ? `Barang/${activePenerimaan.sub_judul}`
+                                : 'Barang'
+                              : `${getKategoriPenerimaanLabel(activeKategori)} ${activePenerimaan.sub_judul || ''}`.trim()
                           }
                           size="sm"
                         />
@@ -1684,7 +1922,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     </div>
                     <div className="p-3.5 text-center">
                       <span className="text-xs font-medium text-[#475569] block">
-                        {activeKategori === 'TRANSPORT' ? 'Jumlah Penerimaan' : 'Penerimaan Bersih'}
+                        {getNetColLabel(activeKategori, true)}
                       </span>
                       <span className="text-base font-bold text-[#1B4D3E] num-tabular mt-0.5 block">
                         {activeTotals.bersih > 0 ? formatRupiah(activeTotals.bersih) : '-'}
@@ -1699,13 +1937,11 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                         <tr>
                           <th className="px-3.5 py-3 w-12 text-center">No</th>
                           <th className="px-3.5 py-3">Nama</th>
-                          <th className="px-3.5 py-3">
-                            {activeKategori === 'TRANSPORT' ? 'Kedudukan' : 'Unsur'}
-                          </th>
+                          <th className="px-3.5 py-3">{getRoleColLabel(activeKategori)}</th>
                           <th className="px-3.5 py-3 text-right">Penerimaan</th>
                           <th className="px-3.5 py-3 text-right">PPh 21</th>
                           <th className="px-3.5 py-3 text-right">
-                            {activeKategori === 'TRANSPORT' ? 'Jml Diterima' : 'Bersih'}
+                            {getNetColLabel(activeKategori)}
                           </th>
                         </tr>
                       </thead>
@@ -1836,7 +2072,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                       Mulai Buat Daftar Penerimaan
                     </h4>
                     <p className="text-sm text-[#475569]">
-                      Pilih antara Daftar Penerimaan Bantuan Transport atau Daftar Penerimaan Honorarium untuk menyusun tabel tanda terima dan langsung mencetak format A4.
+                      Pilih antara Daftar Penerimaan Transport, Honorarium, Insentif, atau Barang/... untuk menyusun tabel tanda terima dan langsung mencetak format A4.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -1855,6 +2091,22 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     >
                       <Award className="w-4 h-4" aria-hidden="true" />
                       <span>Buat Honorarium</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTypeForNew('INSENTIF')}
+                      className="btn-secondary inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold"
+                    >
+                      <Coins className="w-4 h-4" aria-hidden="true" />
+                      <span>Buat Insentif</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTypeForNew('BARANG')}
+                      className="btn-secondary inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold"
+                    >
+                      <Package className="w-4 h-4" aria-hidden="true" />
+                      <span>Buat Barang/...</span>
                     </button>
                   </div>
                 </div>

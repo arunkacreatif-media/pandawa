@@ -228,11 +228,17 @@ const DashboardInner: React.FC<DashboardProps> = ({
     const ppDocCount = Math.max(datedPpDocs, ppList.length);
     const spjDocCount = filteredNotulen.length * 4;
 
-    const transportCount = filteredPenerimaan.filter((p) => {
+    let transportCount = 0;
+    let honorCount = 0;
+    let insentifCount = 0;
+    let barangCount = 0;
+    for (const p of filteredPenerimaan) {
       const kat = String(p.kategori || p.jenis || '').toUpperCase();
-      return kat.includes('TRANSPORT');
-    }).length;
-    const honorCount = filteredPenerimaan.length - transportCount;
+      if (kat.includes('INSENTIF')) insentifCount++;
+      else if (kat.includes('BARANG')) barangCount++;
+      else if (kat.includes('TRANSPORT')) transportCount++;
+      else honorCount++;
+    }
 
     return [
       {
@@ -278,7 +284,14 @@ const DashboardInner: React.FC<DashboardProps> = ({
         fullLabel: 'Daftar Penerimaan & Honorarium',
         dokumenCount: filteredPenerimaan.length,
         berkasCount: filteredPenerimaan.length,
-        subDetail: `${transportCount} Transport · ${honorCount} Honorarium`,
+        subDetail: [
+          `${transportCount} Transport`,
+          `${honorCount} Honorarium`,
+          insentifCount > 0 ? `${insentifCount} Insentif` : null,
+          barangCount > 0 ? `${barangCount} Barang` : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
         color: '#334155',
         hoverColor: '#1E293B',
         targetTab: 'penerimaan',

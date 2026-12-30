@@ -6,7 +6,7 @@
 import React from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info } from 'lucide-react';
 
-export type StatusTone = 'success' | 'warning' | 'danger' | 'info';
+export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 interface StatusBadgeProps {
   tone: StatusTone;
@@ -31,6 +31,10 @@ const TONE_STYLES: Record<StatusTone, { wrapper: string; defaultIcon: React.Reac
   },
   info: {
     wrapper: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]',
+    defaultIcon: <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+  },
+  neutral: {
+    wrapper: 'bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]',
     defaultIcon: <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
   },
 };
