@@ -21,6 +21,7 @@ import {
   ddMmYyyyToIso,
   isoToDdMmYyyy,
   tgl,
+  namaHari,
 } from '../../utils/formatters';
 import {
   PenerimaanPrintModal,
@@ -28,6 +29,10 @@ import {
   resolvePenandatanganPenerimaan,
   getKategoriPenerimaanLabel,
   getKategoriPenerimaanTone,
+  formatDaftarHadirMeta,
+  parseDaftarHadirMeta,
+  formatDaftarHadirRow,
+  parseDaftarHadirRow,
 } from '../Cetak/PenerimaanPrintModal';
 import {
   Plus,
@@ -40,6 +45,7 @@ import {
   Award,
   Coins,
   Package,
+  ClipboardCheck,
   Check,
   FileSpreadsheet,
   Rows3,
@@ -67,6 +73,7 @@ interface RowDraft {
   id: string;
   nama: string;
   kedudukan: string;
+  alamat?: string;
   nominal: number;
 }
 
@@ -178,6 +185,13 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
   const [sekretarisDesaNama, setSekretarisDesaNama] = useState('');
   const [bendaharaDesaNama, setBendaharaDesaNama] = useState('');
 
+  const defaultDhTempat = `Kantor Balai Desa ${String(profilDesa.nama_desa || '')
+    .replace(/^Desa\s+/i, '')
+    .trim()}`;
+  const [dhWaktu, setDhWaktu] = useState('09.00 WIB - selesai');
+  const [dhTempat, setDhTempat] = useState(defaultDhTempat);
+  const [dhTampilkanLp, setDhTampilkanLp] = useState(false);
+
   const [formRows, setFormRows] = useState<RowDraft[]>([]);
   const [jumlahBarisInput, setJumlahBarisInput] = useState<number>(5);
   const [nominalMassal, setNominalMassal] = useState<number>(0);
@@ -251,6 +265,8 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
   const handleSelectTypeForNew = (chosen: JenisPenerimaanKategori) => {
     const todayDdMm = toDdMmYyyy();
     const todayIso = ddMmYyyyToIso(todayDdMm);
+    const isDh = chosen === 'DAFTAR_HADIR';
+    const initialRows = isDh ? 15 : 5;
     setKategori(chosen);
     setEditingId(null);
     setKegiatanJudul(String(kegiatanList[0]?.nama_kegiatan ?? ''));
@@ -258,16 +274,20 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
     setTahunDok(String(profilDesa.tahun || todayIso.slice(0, 4)));
     setTanggalIso(todayIso);
     setTanggalBayarIso(todayIso);
-    setTarifPph21(chosen === 'INSENTIF' || chosen === 'BARANG' ? 0 : 5);
+    setTarifPph21(chosen === 'INSENTIF' || chosen === 'BARANG' || isDh ? 0 : 5);
     setNominalMassal(0);
+    setDhWaktu('09.00 WIB - selesai');
+    setDhTempat(defaultDhTempat);
+    setDhTampilkanLp(false);
     initPenandatanganDefaults();
 
-    setJumlahBarisInput(5);
+    setJumlahBarisInput(initialRows);
     setFormRows(
-      Array.from({ length: 5 }, (_, i) => ({
+      Array.from({ length: initialRows }, (_, i) => ({
         id: makeRowId(i + 1),
         nama: '',
         kedudukan: '',
+        alamat: '',
         nominal: 0,
       }))
     );
@@ -276,6 +296,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
 
   const handleStartEdit = (record: Penerimaan) => {
     const inferred = inferKategoriPenerimaan(record);
+    const isDh = inferred === 'DAFTAR_HADIR';
     const existingRows = (pesertaByPenerimaanId.get(record.id) || [])
       .slice()
       .sort((a, b) => (a.urutan ?? 0) - (b.urutan ?? 0));
@@ -286,26 +307,53 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
     setEditingId(record.id);
     setKategori(inferred);
     setKegiatanJudul(String(record.kegiatan ?? ''));
-    setSubJudul(String(record.sub_judul ?? getDefaultSubJudul(inferred)));
+    if (isDh) {
+      const meta = parseDaftarHadirMeta(record.sub_judul);
+      setDhWaktu(meta.waktu || '09.00 WIB - selesai');
+      setDhTempat(meta.tempat || defaultDhTempat);
+      setDhTampilkanLp(meta.tampilkanLp);
+      setSubJudul('');
+    } else {
+      setSubJudul(String(record.sub_judul ?? getDefaultSubJudul(inferred)));
+    }
     setTahunDok(String(record.tahun || tglIso.slice(0, 4) || profilDesa.tahun || '2026'));
     setTanggalIso(tglIso);
     setTanggalBayarIso(tglBayarIso);
-    setTarifPph21(Number(record.tarif_pph21 ?? (inferred === 'INSENTIF' || inferred === 'BARANG' ? 0 : 5)));
+    setTarifPph21(
+      isDh
+        ? 0
+        : Number(record.tarif_pph21 ?? (inferred === 'INSENTIF' || inferred === 'BARANG' ? 0 : 5))
+    );
     setNominalMassal(0);
     initPenandatanganDefaults(record);
 
+    const fallbackLen = isDh ? 15 : 5;
     const loadedRows =
       existingRows.length > 0
-        ? existingRows.map((r) => ({
-            id: r.id,
-            nama: String(r.nama ?? ''),
-            kedudukan: String(r.kedudukan ?? ''),
-            nominal: Number(r.nominal) || 0,
-          }))
-        : Array.from({ length: 5 }, (_, i) => ({
+        ? existingRows.map((r) => {
+            if (isDh) {
+              const parsed = parseDaftarHadirRow(r.kedudukan);
+              return {
+                id: r.id,
+                nama: String(r.nama ?? ''),
+                kedudukan: parsed.jabatan,
+                alamat: parsed.alamat,
+                nominal: 0,
+              };
+            }
+            return {
+              id: r.id,
+              nama: String(r.nama ?? ''),
+              kedudukan: String(r.kedudukan ?? ''),
+              alamat: '',
+              nominal: Number(r.nominal) || 0,
+            };
+          })
+        : Array.from({ length: fallbackLen }, (_, i) => ({
             id: makeRowId(i + 1),
             nama: '',
             kedudukan: '',
+            alamat: '',
             nominal: 0,
           }));
     setFormRows(loadedRows);
@@ -322,6 +370,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           id: makeRowId(prev.length + idx + 1),
           nama: '',
           kedudukan: '',
+          alamat: '',
           nominal: 0,
         })),
       ];
@@ -339,6 +388,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           id: makeRowId(idx + 1),
           nama: '',
           kedudukan: '',
+          alamat: '',
           nominal: 0,
         }))
       );
@@ -353,6 +403,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           id: makeRowId(prev.length + idx + 1),
           nama: '',
           kedudukan: '',
+          alamat: '',
           nominal: 0,
         })),
       ];
@@ -363,10 +414,11 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
     if (!pejabatId) return;
     const found = activePejabatList.find((p) => p.id === pejabatId);
     if (!found) return;
+    const defaultAlamat = kategori === 'DAFTAR_HADIR' ? profilDesa.nama_desa || '' : '';
 
     setFormRows((prev) => {
       const emptyIdx = prev.findIndex(
-        (r) => !r.nama.trim() && !r.kedudukan.trim() && r.nominal === 0
+        (r) => !r.nama.trim() && !r.kedudukan.trim() && !(r.alamat || '').trim() && r.nominal === 0
       );
       if (emptyIdx !== -1) {
         const copy = [...prev];
@@ -374,7 +426,13 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           ...copy[emptyIdx],
           nama: found.nama,
           kedudukan: found.jabatan,
-          nominal: nominalMassal > 0 ? nominalMassal : copy[emptyIdx].nominal,
+          alamat: copy[emptyIdx].alamat || defaultAlamat,
+          nominal:
+            kategori === 'DAFTAR_HADIR'
+              ? 0
+              : nominalMassal > 0
+              ? nominalMassal
+              : copy[emptyIdx].nominal,
         };
         return copy;
       }
@@ -384,7 +442,8 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           id: makeRowId(prev.length + 1),
           nama: found.nama,
           kedudukan: found.jabatan,
-          nominal: nominalMassal > 0 ? nominalMassal : 0,
+          alamat: defaultAlamat,
+          nominal: kategori === 'DAFTAR_HADIR' ? 0 : nominalMassal > 0 ? nominalMassal : 0,
         },
       ];
       setJumlahBarisInput(next.length);
@@ -445,11 +504,16 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
         // ignore storage error
       }
 
+      const isDh = kategori === 'DAFTAR_HADIR';
       const targetId = editingId || `PEN-${Date.now().toString().slice(-6)}`;
       const tanggalFormatted = isoToDdMmYyyy(tanggalIso) || toDdMmYyyy();
-      const tanggalBayarFormatted = isoToDdMmYyyy(tanggalBayarIso) || tanggalFormatted;
+      const tanggalBayarFormatted = isDh
+        ? tanggalFormatted
+        : isoToDdMmYyyy(tanggalBayarIso) || tanggalFormatted;
       const jenisLabel =
-        kategori === 'TRANSPORT'
+        isDh
+          ? 'Daftar Hadir'
+          : kategori === 'TRANSPORT'
           ? 'Daftar Penerimaan Bantuan Transport'
           : kategori === 'INSENTIF'
           ? subJudulClean
@@ -468,11 +532,15 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
         kegiatan: kegiatanClean,
         jenis: jenisLabel,
         kategori,
-        sub_judul: kategori === 'TRANSPORT' ? '' : subJudulClean.toUpperCase(),
+        sub_judul: isDh
+          ? formatDaftarHadirMeta(dhWaktu, dhTempat, dhTampilkanLp)
+          : kategori === 'TRANSPORT'
+          ? ''
+          : subJudulClean.toUpperCase(),
         tahun: tahunClean || String(tanggalIso).slice(0, 4) || String(profilDesa.tahun || '2026'),
         tanggal: tanggalFormatted,
         tanggal_bayar: tanggalBayarFormatted,
-        tarif_pph21: Number(tarifPph21) || 0,
+        tarif_pph21: isDh ? 0 : Number(tarifPph21) || 0,
         kepala_desa: kadesClean,
         sekretaris_desa: sekdesClean,
         bendahara_desa: bendaharaClean,
@@ -495,8 +563,10 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
           id: makeRowId(idx + 1),
           penerimaan_id: targetId,
           nama: String(r.nama ?? '').trim(),
-          kedudukan: String(r.kedudukan ?? '').trim(),
-          nominal: Math.round(Number(r.nominal) || 0),
+          kedudukan: isDh
+            ? formatDaftarHadirRow(String(r.kedudukan ?? ''), String(r.alamat ?? ''))
+            : String(r.kedudukan ?? '').trim(),
+          nominal: isDh ? 0 : Math.round(Number(r.nominal) || 0),
           urutan: idx + 1,
         };
         await spreadsheetService.append('PENERIMAAN_PESERTA', rowPayload);
@@ -634,7 +704,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
             Daftar Penerimaan Kegiatan Desa
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
-            Pilih format Transport, Honorarium, Insentif, atau Barang/..., susun tabel penerima beserta PPh 21, lalu pratinjau dan cetak A4.
+            Pilih format Transport, Honorarium, Insentif, Barang/..., atau Daftar Hadir mandiri, lalu pratinjau dan cetak A4.
           </p>
         </div>
 
@@ -894,6 +964,55 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 <span className="group-hover:translate-x-0.5 transition-transform">Lanjut →</span>
               </div>
             </button>
+
+            {/* PILIHAN 5: DAFTAR HADIR MANDIRI */}
+            <button
+              type="button"
+              onClick={() => handleSelectTypeForNew('DAFTAR_HADIR')}
+              className="md:col-span-2 text-left bg-white border border-[#E2E8F0] hover:border-[#1B4D3E] rounded-xl p-5 transition-all hover:shadow-sm flex flex-col justify-between group cursor-pointer"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="p-2.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
+                    <ClipboardCheck className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <StatusBadge tone="info" label="Format 5 · Daftar Hadir" size="sm" />
+                </div>
+
+                <div>
+                  <h4 className="text-base font-bold text-[#0F172A] group-hover:text-[#1B4D3E]">
+                    Daftar Hadir Kegiatan (Mandiri)
+                  </h4>
+                  <p className="text-sm text-[#475569] mt-1 leading-relaxed">
+                    Alternatif untuk membuat Daftar Hadir saja tanpa undangan, notulensi, dan foto kegiatan. Format kolom dan cetak A4 Portrait sama persis dengan menu Daftar Hadir / Notulensi.
+                  </p>
+                </div>
+
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-3 space-y-1.5">
+                  <div className="text-[11px] font-bold text-center text-[#334155] uppercase">
+                    KOP SURAT · DAFTAR HADIR · [KEGIATAN / HARI, TANGGAL / WAKTU / TEMPAT]
+                  </div>
+                  <div className="grid grid-cols-5 gap-1 text-[10px] font-bold text-center border border-[#CBD5E1] bg-white py-1.5 px-1 text-[#334155]">
+                    <span>NO</span>
+                    <span>NAMA LENGKAP</span>
+                    <span>JABATAN / UNSUR</span>
+                    <span>ALAMAT / INSTANSI</span>
+                    <span>TANDA TANGAN</span>
+                  </div>
+                  <div className="text-xs text-[#475569] flex items-center justify-between flex-wrap gap-1 pt-0.5">
+                    <span>
+                      Orientasi: <strong>A4 Portrait</strong> · Opsional kolom L/P · Tanda tangan zig-zag
+                    </span>
+                    <span>Mengetahui: Kepala Desa</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 pt-3 border-t border-[#E2E8F0] flex items-center justify-between text-sm font-semibold text-[#1B4D3E]">
+                <span>Buat Daftar Hadir Saja</span>
+                <span className="group-hover:translate-x-0.5 transition-transform">Lanjut →</span>
+              </div>
+            </button>
           </div>
         </div>
       )}
@@ -976,13 +1095,31 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               >
                 Barang/...
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setKategori('DAFTAR_HADIR');
+                  setTarifPph21(0);
+                  if (!dhWaktu.trim()) setDhWaktu('09.00 WIB - selesai');
+                  if (!dhTempat.trim()) setDhTempat(defaultDhTempat);
+                }}
+                className={`px-3 py-1.5 min-h-[38px] rounded-md font-medium transition-colors cursor-pointer ${
+                  kategori === 'DAFTAR_HADIR'
+                    ? 'bg-white text-[#1D4ED8] shadow-2xs font-semibold'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                Daftar Hadir
+              </button>
             </div>
           </div>
 
           {/* Section A: Identitas Dokumen */}
           <div className="space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-              A. Identitas Kegiatan &amp; Pengaturan Pajak
+              {kategori === 'DAFTAR_HADIR'
+                ? 'A. Identitas Kegiatan Daftar Hadir'
+                : 'A. Identitas Kegiatan & Pengaturan Pajak'}
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1025,7 +1162,9 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   value={kegiatanJudul}
                   onChange={(e) => setKegiatanJudul(e.target.value)}
                   placeholder={
-                    kategori === 'TRANSPORT'
+                    kategori === 'DAFTAR_HADIR'
+                      ? 'Contoh: Musyawarah Desa Pembahasan RKPDes Tahun 2026'
+                      : kategori === 'TRANSPORT'
                       ? 'Contoh: RAPAT KOORDINASI BPD TAHUN 2026'
                       : kategori === 'INSENTIF'
                       ? 'Contoh: PENYALURAN INSENTIF RT/RW TAHUN 2026'
@@ -1038,185 +1177,265 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               </div>
             </div>
 
-            {kategori !== 'TRANSPORT' && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="md:col-span-2">
-                  <label
-                    htmlFor="pen-sub-judul"
-                    className="block text-sm font-semibold text-[#0F172A] mb-1.5"
-                  >
-                    {kategori === 'INSENTIF'
-                      ? 'Peruntukan Insentif (Sub-Judul)'
-                      : kategori === 'BARANG'
-                      ? 'Jenis / Keterangan Barang setelah "Barang/" (Sub-Judul)'
-                      : 'Peruntukan Honorarium (Sub-Judul)'}
-                  </label>
-                  <input
-                    id="pen-sub-judul"
-                    type="text"
-                    value={subJudul}
-                    onChange={(e) => setSubJudul(e.target.value)}
-                    placeholder={
-                      kategori === 'INSENTIF'
-                        ? 'Contoh: RT / RW, KADER POSYANDU (kosongkan jika hanya DAFTAR PENERIMAAN INSENTIF)'
-                        : kategori === 'BARANG'
-                        ? 'Contoh: SEMBAKO, SERAGAM, BIBIT (tercetak: DAFTAR PENERIMAAN BARANG/...)'
-                        : 'Contoh: NARASUMBER (kosongkan jika hanya DAFTAR PENERIMAAN HONORARIUM)'
-                    }
-                    className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white text-[#0F172A]"
-                  />
-                  {kategori === 'BARANG' && (
+            {kategori === 'DAFTAR_HADIR' ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label
+                      htmlFor="pen-dh-tanggal"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Tanggal Kegiatan
+                    </label>
+                    <input
+                      id="pen-dh-tanggal"
+                      type="date"
+                      value={tanggalIso}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTanggalIso(val);
+                        setTanggalBayarIso(val);
+                        if (val.length >= 4) {
+                          setTahunDok(val.slice(0, 4));
+                        }
+                      }}
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
+                    />
                     <span className="text-xs text-[#475569] mt-1 block">
-                      Judul tercetak:{' '}
-                      <strong className="uppercase">
-                        {subJudul.trim()
-                          ? `DAFTAR PENERIMAAN BARANG/${subJudul.trim().toUpperCase()}`
-                          : 'DAFTAR PENERIMAAN BARANG'}
-                      </strong>
+                      Tercetak: {namaHari(isoToDdMmYyyy(tanggalIso))}, {tgl(isoToDdMmYyyy(tanggalIso))}
                     </span>
-                  )}
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {getSubPresets(kategori).map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setSubJudul(preset)}
-                        className={`px-2.5 py-1.5 text-xs rounded-lg border transition-colors cursor-pointer ${
-                          subJudul.toUpperCase() === preset
-                            ? 'bg-[#E6F0EC] border-[#1B4D3E] text-[#1B4D3E] font-semibold'
-                            : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pen-dh-waktu"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Waktu
+                    </label>
+                    <input
+                      id="pen-dh-waktu"
+                      type="text"
+                      value={dhWaktu}
+                      onChange={(e) => setDhWaktu(e.target.value)}
+                      placeholder="Contoh: 09.00 WIB - selesai"
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white text-[#0F172A]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pen-dh-tempat"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Tempat
+                    </label>
+                    <input
+                      id="pen-dh-tempat"
+                      type="text"
+                      value={dhTempat}
+                      onChange={(e) => setDhTempat(e.target.value)}
+                      placeholder="Contoh: Kantor Balai Desa Poncol"
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white text-[#0F172A]"
+                    />
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="pen-tahun"
-                    className="block text-sm font-semibold text-[#0F172A] mb-1.5"
-                  >
-                    Tahun Anggaran
-                  </label>
+                <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] cursor-pointer text-sm text-[#0F172A] select-none">
                   <input
-                    id="pen-tahun"
-                    type="text"
-                    value={tahunDok}
-                    onChange={(e) => setTahunDok(e.target.value)}
-                    placeholder="2026"
-                    className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
+                    type="checkbox"
+                    checked={dhTampilkanLp}
+                    onChange={(e) => setDhTampilkanLp(e.target.checked)}
+                    className="w-4 h-4 accent-[#1B4D3E]"
                   />
-                </div>
+                  <span>Tampilkan kolom <strong>L/P</strong> (Jenis Kelamin) pada tabel cetak Daftar Hadir</span>
+                </label>
               </div>
+            ) : (
+              <>
+                {kategori !== 'TRANSPORT' && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="md:col-span-2">
+                      <label
+                        htmlFor="pen-sub-judul"
+                        className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                      >
+                        {kategori === 'INSENTIF'
+                          ? 'Peruntukan Insentif (Sub-Judul)'
+                          : kategori === 'BARANG'
+                          ? 'Jenis / Keterangan Barang setelah "Barang/" (Sub-Judul)'
+                          : 'Peruntukan Honorarium (Sub-Judul)'}
+                      </label>
+                      <input
+                        id="pen-sub-judul"
+                        type="text"
+                        value={subJudul}
+                        onChange={(e) => setSubJudul(e.target.value)}
+                        placeholder={
+                          kategori === 'INSENTIF'
+                            ? 'Contoh: RT / RW, KADER POSYANDU (kosongkan jika hanya DAFTAR PENERIMAAN INSENTIF)'
+                            : kategori === 'BARANG'
+                            ? 'Contoh: SEMBAKO, SERAGAM, BIBIT (tercetak: DAFTAR PENERIMAAN BARANG/...)'
+                            : 'Contoh: NARASUMBER (kosongkan jika hanya DAFTAR PENERIMAAN HONORARIUM)'
+                        }
+                        className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white text-[#0F172A]"
+                      />
+                      {kategori === 'BARANG' && (
+                        <span className="text-xs text-[#475569] mt-1 block">
+                          Judul tercetak:{' '}
+                          <strong className="uppercase">
+                            {subJudul.trim()
+                              ? `DAFTAR PENERIMAAN BARANG/${subJudul.trim().toUpperCase()}`
+                              : 'DAFTAR PENERIMAAN BARANG'}
+                          </strong>
+                        </span>
+                      )}
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {getSubPresets(kategori).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setSubJudul(preset)}
+                            className={`px-2.5 py-1.5 text-xs rounded-lg border transition-colors cursor-pointer ${
+                              subJudul.toUpperCase() === preset
+                                ? 'bg-[#E6F0EC] border-[#1B4D3E] text-[#1B4D3E] font-semibold'
+                                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="pen-tahun"
+                        className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                      >
+                        Tahun Anggaran
+                      </label>
+                      <input
+                        id="pen-tahun"
+                        type="text"
+                        value={tahunDok}
+                        onChange={(e) => setTahunDok(e.target.value)}
+                        placeholder="2026"
+                        className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label
+                      htmlFor="pen-tanggal"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Tanggal Daftar Penerimaan
+                    </label>
+                    <input
+                      id="pen-tanggal"
+                      type="date"
+                      value={tanggalIso}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTanggalIso(val);
+                        if (!tanggalBayarIso || tanggalBayarIso === tanggalIso) {
+                          setTanggalBayarIso(val);
+                        }
+                        if (val.length >= 4 && (!tahunDok || tahunDok === tanggalIso.slice(0, 4))) {
+                          setTahunDok(val.slice(0, 4));
+                        }
+                      }}
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
+                    />
+                    <span className="text-xs text-[#475569] mt-1 block">
+                      Tercetak: {tgl(isoToDdMmYyyy(tanggalIso))}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pen-tanggal-bayar"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Tanggal Lunas Dibayar
+                    </label>
+                    <input
+                      id="pen-tanggal-bayar"
+                      type="date"
+                      value={tanggalBayarIso}
+                      onChange={(e) => setTanggalBayarIso(e.target.value)}
+                      className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
+                    />
+                    <span className="text-xs text-[#475569] mt-1 block">
+                      Tercetak: Lunas Dibayar, {tgl(isoToDdMmYyyy(tanggalBayarIso))}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="pen-tarif-pph"
+                      className="block text-sm font-semibold text-[#0F172A] mb-1.5"
+                    >
+                      Tarif PPh 21 (%)
+                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        id="pen-tarif-pph"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={tarifPph21}
+                        onChange={(e) => setTarifPph21(Number(e.target.value))}
+                        className="w-24 px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm font-bold num-tabular bg-white text-[#0F172A]"
+                      />
+                      <div className="flex items-center gap-1">
+                        {PPH_PRESETS.map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => setTarifPph21(rate)}
+                            className={`px-2.5 py-2 min-h-[40px] text-xs font-semibold num-tabular rounded-lg border transition-colors cursor-pointer ${
+                              tarifPph21 === rate
+                                ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
+                                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]'
+                            }`}
+                          >
+                            {rate}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label
-                  htmlFor="pen-tanggal"
-                  className="block text-sm font-semibold text-[#0F172A] mb-1.5"
-                >
-                  Tanggal Daftar Penerimaan
-                </label>
-                <input
-                  id="pen-tanggal"
-                  type="date"
-                  value={tanggalIso}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setTanggalIso(val);
-                    if (!tanggalBayarIso || tanggalBayarIso === tanggalIso) {
-                      setTanggalBayarIso(val);
-                    }
-                    if (val.length >= 4 && (!tahunDok || tahunDok === tanggalIso.slice(0, 4))) {
-                      setTahunDok(val.slice(0, 4));
-                    }
-                  }}
-                  className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
-                />
-                <span className="text-xs text-[#475569] mt-1 block">
-                  Tercetak: {tgl(isoToDdMmYyyy(tanggalIso))}
-                </span>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="pen-tanggal-bayar"
-                  className="block text-sm font-semibold text-[#0F172A] mb-1.5"
-                >
-                  Tanggal Lunas Dibayar
-                </label>
-                <input
-                  id="pen-tanggal-bayar"
-                  type="date"
-                  value={tanggalBayarIso}
-                  onChange={(e) => setTanggalBayarIso(e.target.value)}
-                  className="w-full px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm num-tabular bg-white text-[#0F172A]"
-                />
-                <span className="text-xs text-[#475569] mt-1 block">
-                  Tercetak: Lunas Dibayar, {tgl(isoToDdMmYyyy(tanggalBayarIso))}
-                </span>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="pen-tarif-pph"
-                  className="block text-sm font-semibold text-[#0F172A] mb-1.5"
-                >
-                  Tarif PPh 21 (%)
-                </label>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    id="pen-tarif-pph"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={tarifPph21}
-                    onChange={(e) => setTarifPph21(Number(e.target.value))}
-                    className="w-24 px-3 py-2.5 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm font-bold num-tabular bg-white text-[#0F172A]"
-                  />
-                  <div className="flex items-center gap-1">
-                    {PPH_PRESETS.map((rate) => (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => setTarifPph21(rate)}
-                        className={`px-2.5 py-2 min-h-[40px] text-xs font-semibold num-tabular rounded-lg border transition-colors cursor-pointer ${
-                          tarifPph21 === rate
-                            ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
-                            : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]'
-                        }`}
-                      >
-                        {rate}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
 
-          {/* Section B: Penandatangan 3 Kolom */}
+          {/* Section B: Penandatangan */}
           <div className="space-y-3 pt-4 border-t border-[#E2E8F0]">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-                B. Penandatangan Dokumen (PKPKD · Koordinator PPKD · Bendahara Desa)
+                {kategori === 'DAFTAR_HADIR'
+                  ? 'B. Penandatangan Dokumen (Mengetahui Kepala Desa)'
+                  : 'B. Penandatangan Dokumen (PKPKD · Koordinator PPKD · Bendahara Desa)'}
               </h3>
               <p className="text-xs text-[#64748B] mt-0.5">
                 Otomatis terisi dari Master Data &gt; Profil Desa. Tetap dapat diubah khusus untuk dokumen ini bila ada pergantian atau Plt.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
+            {kategori === 'DAFTAR_HADIR' ? (
+              <div className="max-w-md p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
                 <label
                   htmlFor="pen-kades"
                   className="block text-xs font-semibold text-[#334155] leading-snug"
                 >
-                  Mengetahui · Kepala Desa (PKPKD)
+                  Mengetahui · Kepala Desa
                 </label>
                 <input
                   id="pen-kades"
@@ -1227,41 +1446,60 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                   className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
                 />
               </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+                <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
+                  <label
+                    htmlFor="pen-kades"
+                    className="block text-xs font-semibold text-[#334155] leading-snug"
+                  >
+                    Mengetahui · Kepala Desa (PKPKD)
+                  </label>
+                  <input
+                    id="pen-kades"
+                    type="text"
+                    value={kepalaDesaNama}
+                    onChange={(e) => setKepalaDesaNama(e.target.value)}
+                    placeholder="Nama Kepala Desa"
+                    className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
+                  />
+                </div>
 
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
-                <label
-                  htmlFor="pen-sekdes"
-                  className="block text-xs font-semibold text-[#334155] leading-snug"
-                >
-                  Setuju dibayar · Sekretaris Desa (PPKD)
-                </label>
-                <input
-                  id="pen-sekdes"
-                  type="text"
-                  value={sekretarisDesaNama}
-                  onChange={(e) => setSekretarisDesaNama(e.target.value)}
-                  placeholder="Nama Sekretaris Desa"
-                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
-                />
-              </div>
+                <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
+                  <label
+                    htmlFor="pen-sekdes"
+                    className="block text-xs font-semibold text-[#334155] leading-snug"
+                  >
+                    Setuju dibayar · Sekretaris Desa (PPKD)
+                  </label>
+                  <input
+                    id="pen-sekdes"
+                    type="text"
+                    value={sekretarisDesaNama}
+                    onChange={(e) => setSekretarisDesaNama(e.target.value)}
+                    placeholder="Nama Sekretaris Desa"
+                    className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
+                  />
+                </div>
 
-              <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
-                <label
-                  htmlFor="pen-bendahara"
-                  className="block text-xs font-semibold text-[#334155] leading-snug"
-                >
-                  Lunas Dibayar · Bendahara Desa
-                </label>
-                <input
-                  id="pen-bendahara"
-                  type="text"
-                  value={bendaharaDesaNama}
-                  onChange={(e) => setBendaharaDesaNama(e.target.value)}
-                  placeholder="Nama Bendahara Desa"
-                  className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
-                />
+                <div className="p-3.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex flex-col justify-between gap-2">
+                  <label
+                    htmlFor="pen-bendahara"
+                    className="block text-xs font-semibold text-[#334155] leading-snug"
+                  >
+                    Lunas Dibayar · Bendahara Desa
+                  </label>
+                  <input
+                    id="pen-bendahara"
+                    type="text"
+                    value={bendaharaDesaNama}
+                    onChange={(e) => setBendaharaDesaNama(e.target.value)}
+                    placeholder="Nama Bendahara Desa"
+                    className="w-full px-3 py-2 min-h-[42px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold text-[#0F172A] mt-auto"
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Section C: Pembuat Tabel Sesuai Format */}
@@ -1269,10 +1507,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-                  C. Susun Tabel Penerima ({getKategoriPenerimaanLabel(kategori)})
+                  {kategori === 'DAFTAR_HADIR'
+                    ? 'C. Susun Daftar Peserta Hadir'
+                    : `C. Susun Tabel Penerima (${getKategoriPenerimaanLabel(kategori)})`}
                 </h3>
                 <p className="text-sm text-[#475569] mt-0.5">
-                  Isi nama, {getRoleColLabel(kategori).toLowerCase()}, dan nominal — atau biarkan kosong untuk membuat formulir tanda tangan siap tulis tangan.
+                  {kategori === 'DAFTAR_HADIR'
+                    ? 'Isi nama lengkap, jabatan/unsur, dan alamat/instansi — atau biarkan kosong untuk formulir tanda tangan siap tulis tangan.'
+                    : `Isi nama, ${getRoleColLabel(kategori).toLowerCase()}, dan nominal — atau biarkan kosong untuk membuat formulir tanda tangan siap tulis tangan.`}
                 </p>
               </div>
 
@@ -1348,49 +1590,46 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
               </div>
             </div>
 
-            {/* Alat bantu isi nominal seragam */}
-            <div className="flex flex-wrap items-center gap-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2.5 text-sm">
-              <label htmlFor="pen-nominal-massal" className="text-[#334155] font-medium">
-                Isi Nominal Massal (Opsional):
-              </label>
-              <input
-                id="pen-nominal-massal"
-                type="text"
-                inputMode="numeric"
-                value={nominalMassal > 0 ? formatRibuan(nominalMassal) : ''}
-                onChange={(e) => setNominalMassal(parseRupiah(e.target.value))}
-                placeholder="Mis. 100.000"
-                className="w-36 px-3 py-1.5 min-h-[40px] border border-[#CBD5E1] rounded-lg bg-white text-sm num-tabular font-semibold"
-              />
-              <button
-                type="button"
-                onClick={handleApplyNominalMassal}
-                className="btn-secondary px-3.5 py-2 min-h-[40px] text-sm font-semibold"
-              >
-                Terapkan ke Semua Baris
-              </button>
-            </div>
+            {/* Alat bantu isi nominal seragam (bukan Daftar Hadir) */}
+            {kategori !== 'DAFTAR_HADIR' && (
+              <div className="flex flex-wrap items-center gap-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2.5 text-sm">
+                <label htmlFor="pen-nominal-massal" className="text-[#334155] font-medium">
+                  Isi Nominal Massal (Opsional):
+                </label>
+                <input
+                  id="pen-nominal-massal"
+                  type="text"
+                  inputMode="numeric"
+                  value={nominalMassal > 0 ? formatRibuan(nominalMassal) : ''}
+                  onChange={(e) => setNominalMassal(parseRupiah(e.target.value))}
+                  placeholder="Mis. 100.000"
+                  className="w-36 px-3 py-1.5 min-h-[40px] border border-[#CBD5E1] rounded-lg bg-white text-sm num-tabular font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyNominalMassal}
+                  className="btn-secondary px-3.5 py-2 min-h-[40px] text-sm font-semibold"
+                >
+                  Terapkan ke Semua Baris
+                </button>
+              </div>
+            )}
 
             {/* Tabel Editor Desktop */}
-            <div className="hidden md:block border border-[#E2E8F0] rounded-xl max-h-[55vh] overflow-y-auto">
-              <table className="w-full text-left text-sm border-collapse">
-                <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold text-xs uppercase sticky top-0 z-10">
-                  <tr>
-                    <th className="px-3 py-3 w-12 text-center">No</th>
-                    <th className="px-3 py-3 w-[28%]">Nama</th>
-                    <th className="px-3 py-3 w-[22%]">{getRoleColLabel(kategori)}</th>
-                    <th className="px-3 py-3 w-[16%] text-right">Penerimaan (Rp)</th>
-                    <th className="px-3 py-3 w-[13%] text-right">PPh 21 ({tarifPph21}%)</th>
-                    <th className="px-3 py-3 w-[14%] text-right">{getNetColLabel(kategori)}</th>
-                    <th className="px-3 py-3 w-14 text-center">Hapus</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2E8F0]">
-                  {formRows.map((row, idx) => {
-                    const bruto = Math.round(Number(row.nominal) || 0);
-                    const pph = bruto > 0 && tarifPph21 > 0 ? Math.round((bruto * tarifPph21) / 100) : 0;
-                    const bersih = bruto > 0 ? bruto - pph : 0;
-                    return (
+            {kategori === 'DAFTAR_HADIR' ? (
+              <div className="hidden md:block border border-[#E2E8F0] rounded-xl max-h-[55vh] overflow-y-auto">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold text-xs uppercase sticky top-0 z-10">
+                    <tr>
+                      <th className="px-3 py-3 w-12 text-center">No</th>
+                      <th className="px-3 py-3 w-[34%]">Nama Lengkap</th>
+                      <th className="px-3 py-3 w-[26%]">Jabatan / Unsur</th>
+                      <th className="px-3 py-3 w-[30%]">Alamat / Instansi</th>
+                      <th className="px-3 py-3 w-14 text-center">Hapus</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {formRows.map((row, idx) => (
                       <tr key={row.id} className="hover:bg-[#F8FAFC]">
                         <td className="px-3 py-2 text-center text-[#475569] num-tabular">
                           {idx + 1}
@@ -1398,48 +1637,39 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                         <td className="px-3 py-2">
                           <input
                             type="text"
-                            aria-label={`Nama penerima baris ${idx + 1}`}
+                            aria-label={`Nama lengkap peserta baris ${idx + 1}`}
                             value={row.nama}
                             onChange={(e) => handleRowChange(idx, 'nama', e.target.value)}
-                            placeholder="Nama penerima (boleh kosong)"
+                            placeholder="Nama lengkap (boleh kosong)"
                             className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
                           />
                         </td>
                         <td className="px-3 py-2">
                           <input
                             type="text"
-                            aria-label={`${getRoleColLabel(kategori)} baris ${idx + 1}`}
+                            aria-label={`Jabatan / Unsur baris ${idx + 1}`}
                             value={row.kedudukan}
                             onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
-                            placeholder={getRolePlaceholder(kategori)}
+                            placeholder="Kepala Desa / BPD / RT / Tokoh"
                             className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
                           />
                         </td>
                         <td className="px-3 py-2">
                           <input
                             type="text"
-                            inputMode="numeric"
-                            aria-label={`Nominal penerimaan baris ${idx + 1}`}
-                            value={row.nominal > 0 ? formatRibuan(row.nominal) : ''}
-                            onChange={(e) =>
-                              handleRowChange(idx, 'nominal', parseRupiah(e.target.value))
-                            }
-                            placeholder="0"
-                            className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white text-right font-semibold num-tabular"
+                            aria-label={`Alamat / Instansi baris ${idx + 1}`}
+                            value={row.alamat || ''}
+                            onChange={(e) => handleRowChange(idx, 'alamat', e.target.value)}
+                            placeholder="Desa / Dukuh / Instansi"
+                            className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
                           />
-                        </td>
-                        <td className="px-3 py-2 text-right text-[#B91C1C] num-tabular whitespace-nowrap">
-                          {bruto > 0 ? (pph > 0 ? formatRupiah(pph) : '-') : '-'}
-                        </td>
-                        <td className="px-3 py-2 text-right font-bold text-[#0F172A] num-tabular whitespace-nowrap">
-                          {bruto > 0 ? formatRupiah(bersih) : '-'}
                         </td>
                         <td className="px-3 py-2 text-center">
                           {formRows.length > 1 && (
                             <button
                               type="button"
                               onClick={() => handleRemoveRow(idx)}
-                              aria-label={`Hapus baris penerima ke-${idx + 1}`}
+                              aria-label={`Hapus baris peserta ke-${idx + 1}`}
                               className="p-2 text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg cursor-pointer"
                               title="Hapus Baris"
                             >
@@ -1448,36 +1678,115 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                           )}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] font-bold text-sm sticky bottom-0">
-                  <tr>
-                    <td colSpan={3} className="px-3 py-3 text-center uppercase text-[#334155]">
-                      {getTotalRowLabel(kategori)}
-                    </td>
-                    <td className="px-3 py-3 text-right num-tabular text-[#0F172A]">
-                      {builderTotals.bruto > 0 ? formatRupiah(builderTotals.bruto) : '-'}
-                    </td>
-                    <td className="px-3 py-3 text-right num-tabular text-[#B91C1C]">
-                      {builderTotals.pph > 0 ? formatRupiah(builderTotals.pph) : '-'}
-                    </td>
-                    <td className="px-3 py-3 text-right num-tabular text-[#1B4D3E]">
-                      {builderTotals.bersih > 0 ? formatRupiah(builderTotals.bersih) : '-'}
-                    </td>
-                    <td />
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="hidden md:block border border-[#E2E8F0] rounded-xl max-h-[55vh] overflow-y-auto">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold text-xs uppercase sticky top-0 z-10">
+                    <tr>
+                      <th className="px-3 py-3 w-12 text-center">No</th>
+                      <th className="px-3 py-3 w-[28%]">Nama</th>
+                      <th className="px-3 py-3 w-[22%]">{getRoleColLabel(kategori)}</th>
+                      <th className="px-3 py-3 w-[16%] text-right">Penerimaan (Rp)</th>
+                      <th className="px-3 py-3 w-[13%] text-right">PPh 21 ({tarifPph21}%)</th>
+                      <th className="px-3 py-3 w-[14%] text-right">{getNetColLabel(kategori)}</th>
+                      <th className="px-3 py-3 w-14 text-center">Hapus</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {formRows.map((row, idx) => {
+                      const bruto = Math.round(Number(row.nominal) || 0);
+                      const pph = bruto > 0 && tarifPph21 > 0 ? Math.round((bruto * tarifPph21) / 100) : 0;
+                      const bersih = bruto > 0 ? bruto - pph : 0;
+                      return (
+                        <tr key={row.id} className="hover:bg-[#F8FAFC]">
+                          <td className="px-3 py-2 text-center text-[#475569] num-tabular">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              aria-label={`Nama penerima baris ${idx + 1}`}
+                              value={row.nama}
+                              onChange={(e) => handleRowChange(idx, 'nama', e.target.value)}
+                              placeholder="Nama penerima (boleh kosong)"
+                              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              aria-label={`${getRoleColLabel(kategori)} baris ${idx + 1}`}
+                              value={row.kedudukan}
+                              onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
+                              placeholder={getRolePlaceholder(kategori)}
+                              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label={`Nominal penerimaan baris ${idx + 1}`}
+                              value={row.nominal > 0 ? formatRibuan(row.nominal) : ''}
+                              onChange={(e) =>
+                                handleRowChange(idx, 'nominal', parseRupiah(e.target.value))
+                              }
+                              placeholder="0"
+                              className="w-full px-3 py-2 border border-[#CBD5E1] rounded-lg text-sm bg-white text-right font-semibold num-tabular"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right text-[#B91C1C] num-tabular whitespace-nowrap">
+                            {bruto > 0 ? (pph > 0 ? formatRupiah(pph) : '-') : '-'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold text-[#0F172A] num-tabular whitespace-nowrap">
+                            {bruto > 0 ? formatRupiah(bersih) : '-'}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            {formRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveRow(idx)}
+                                aria-label={`Hapus baris penerima ke-${idx + 1}`}
+                                className="p-2 text-[#64748B] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg cursor-pointer"
+                                title="Hapus Baris"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] font-bold text-sm sticky bottom-0">
+                    <tr>
+                      <td colSpan={3} className="px-3 py-3 text-center uppercase text-[#334155]">
+                        {getTotalRowLabel(kategori)}
+                      </td>
+                      <td className="px-3 py-3 text-right num-tabular text-[#0F172A]">
+                        {builderTotals.bruto > 0 ? formatRupiah(builderTotals.bruto) : '-'}
+                      </td>
+                      <td className="px-3 py-3 text-right num-tabular text-[#B91C1C]">
+                        {builderTotals.pph > 0 ? formatRupiah(builderTotals.pph) : '-'}
+                      </td>
+                      <td className="px-3 py-3 text-right num-tabular text-[#1B4D3E]">
+                        {builderTotals.bersih > 0 ? formatRupiah(builderTotals.bersih) : '-'}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
 
             {/* Editor Kartu Mobile (1 kolom) */}
-            <div className="md:hidden space-y-3">
-              {formRows.map((row, idx) => {
-                const bruto = Math.round(Number(row.nominal) || 0);
-                const pph = bruto > 0 && tarifPph21 > 0 ? Math.round((bruto * tarifPph21) / 100) : 0;
-                const bersih = bruto > 0 ? bruto - pph : 0;
-                return (
+            {kategori === 'DAFTAR_HADIR' ? (
+              <div className="md:hidden space-y-3">
+                {formRows.map((row, idx) => (
                   <div
                     key={row.id}
                     className="p-3.5 border border-[#E2E8F0] rounded-xl bg-[#F8FAFC] space-y-3"
@@ -1499,89 +1808,159 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                       )}
                     </div>
                     <div>
-                      <label htmlFor={`m-nama-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
-                        Nama Penerima
+                      <label htmlFor={`m-dh-nama-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                        Nama Lengkap
                       </label>
                       <input
-                        id={`m-nama-${row.id}`}
+                        id={`m-dh-nama-${row.id}`}
                         type="text"
                         value={row.nama}
                         onChange={(e) => handleRowChange(idx, 'nama', e.target.value)}
-                        placeholder="Nama penerima (boleh kosong)"
+                        placeholder="Nama lengkap (boleh kosong)"
                         className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`m-ked-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
-                        {getRoleColLabel(kategori)}
+                      <label htmlFor={`m-dh-jab-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                        Jabatan / Unsur
                       </label>
                       <input
-                        id={`m-ked-${row.id}`}
+                        id={`m-dh-jab-${row.id}`}
                         type="text"
                         value={row.kedudukan}
                         onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
-                        placeholder={getRolePlaceholder(kategori)}
+                        placeholder="Kepala Desa / BPD / RT / Tokoh"
                         className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`m-nom-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
-                        Penerimaan (Rp)
+                      <label htmlFor={`m-dh-alm-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                        Alamat / Instansi
                       </label>
                       <input
-                        id={`m-nom-${row.id}`}
+                        id={`m-dh-alm-${row.id}`}
                         type="text"
-                        inputMode="numeric"
-                        value={row.nominal > 0 ? formatRibuan(row.nominal) : ''}
-                        onChange={(e) =>
-                          handleRowChange(idx, 'nominal', parseRupiah(e.target.value))
-                        }
-                        placeholder="0"
-                        className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold num-tabular"
+                        value={row.alamat || ''}
+                        onChange={(e) => handleRowChange(idx, 'alamat', e.target.value)}
+                        placeholder="Desa / Dukuh / Instansi"
+                        className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E2E8F0] text-xs num-tabular">
-                      <div>
-                        <span className="text-[#475569] block">PPh 21 ({tarifPph21}%)</span>
-                        <strong className="text-[#B91C1C]">
-                          {bruto > 0 && pph > 0 ? formatRupiah(pph) : '-'}
-                        </strong>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-[#475569] block">
-                          {getNetColLabel(kategori, true)}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="md:hidden space-y-3">
+                {formRows.map((row, idx) => {
+                  const bruto = Math.round(Number(row.nominal) || 0);
+                  const pph = bruto > 0 && tarifPph21 > 0 ? Math.round((bruto * tarifPph21) / 100) : 0;
+                  const bersih = bruto > 0 ? bruto - pph : 0;
+                  return (
+                    <div
+                      key={row.id}
+                      className="p-3.5 border border-[#E2E8F0] rounded-xl bg-[#F8FAFC] space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#334155] num-tabular">
+                          Baris #{idx + 1}
                         </span>
-                        <strong className="text-[#1B4D3E]">
-                          {bruto > 0 ? formatRupiah(bersih) : '-'}
-                        </strong>
+                        {formRows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRow(idx)}
+                            aria-label={`Hapus baris ${idx + 1}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#B91C1C] bg-white border border-[#FECACA] rounded-lg"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+                      <div>
+                        <label htmlFor={`m-nama-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                          Nama Penerima
+                        </label>
+                        <input
+                          id={`m-nama-${row.id}`}
+                          type="text"
+                          value={row.nama}
+                          onChange={(e) => handleRowChange(idx, 'nama', e.target.value)}
+                          placeholder="Nama penerima (boleh kosong)"
+                          className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={`m-ked-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                          {getRoleColLabel(kategori)}
+                        </label>
+                        <input
+                          id={`m-ked-${row.id}`}
+                          type="text"
+                          value={row.kedudukan}
+                          onChange={(e) => handleRowChange(idx, 'kedudukan', e.target.value)}
+                          placeholder={getRolePlaceholder(kategori)}
+                          className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={`m-nom-${row.id}`} className="block text-xs font-semibold text-[#334155] mb-1">
+                          Penerimaan (Rp)
+                        </label>
+                        <input
+                          id={`m-nom-${row.id}`}
+                          type="text"
+                          inputMode="numeric"
+                          value={row.nominal > 0 ? formatRibuan(row.nominal) : ''}
+                          onChange={(e) =>
+                            handleRowChange(idx, 'nominal', parseRupiah(e.target.value))
+                          }
+                          placeholder="0"
+                          className="w-full px-3 py-2 min-h-[44px] border border-[#CBD5E1] rounded-lg text-sm bg-white font-semibold num-tabular"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E2E8F0] text-xs num-tabular">
+                        <div>
+                          <span className="text-[#475569] block">PPh 21 ({tarifPph21}%)</span>
+                          <strong className="text-[#B91C1C]">
+                            {bruto > 0 && pph > 0 ? formatRupiah(pph) : '-'}
+                          </strong>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[#475569] block">
+                            {getNetColLabel(kategori, true)}
+                          </span>
+                          <strong className="text-[#1B4D3E]">
+                            {bruto > 0 ? formatRupiah(bersih) : '-'}
+                          </strong>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
 
-              {/* Ringkasan Total Mobile */}
-              <div className="p-3.5 rounded-xl bg-[#E6F0EC] border border-[#1B4D3E]/20 grid grid-cols-3 gap-2 text-center num-tabular">
-                <div>
-                  <span className="text-[11px] text-[#334155] block">Total Bruto</span>
-                  <strong className="text-xs text-[#0F172A]">
-                    {builderTotals.bruto > 0 ? formatRupiah(builderTotals.bruto) : '-'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-[11px] text-[#334155] block">PPh 21</span>
-                  <strong className="text-xs text-[#B91C1C]">
-                    {builderTotals.pph > 0 ? formatRupiah(builderTotals.pph) : '-'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-[11px] text-[#334155] block">Total Bersih</span>
-                  <strong className="text-xs text-[#1B4D3E]">
-                    {builderTotals.bersih > 0 ? formatRupiah(builderTotals.bersih) : '-'}
-                  </strong>
+                {/* Ringkasan Total Mobile */}
+                <div className="p-3.5 rounded-xl bg-[#E6F0EC] border border-[#1B4D3E]/20 grid grid-cols-3 gap-2 text-center num-tabular">
+                  <div>
+                    <span className="text-[11px] text-[#334155] block">Total Bruto</span>
+                    <strong className="text-xs text-[#0F172A]">
+                      {builderTotals.bruto > 0 ? formatRupiah(builderTotals.bruto) : '-'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-[#334155] block">PPh 21</span>
+                    <strong className="text-xs text-[#B91C1C]">
+                      {builderTotals.pph > 0 ? formatRupiah(builderTotals.pph) : '-'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-[#334155] block">Total Bersih</span>
+                    <strong className="text-xs text-[#1B4D3E]">
+                      {builderTotals.bersih > 0 ? formatRupiah(builderTotals.bersih) : '-'}
+                    </strong>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Action Bar */}
@@ -1729,6 +2108,17 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                 >
                   Barang
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterKategori('DAFTAR_HADIR')}
+                  className={`flex-1 min-w-[54px] px-2 py-2 min-h-[36px] rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    filterKategori === 'DAFTAR_HADIR'
+                      ? 'bg-white text-[#1D4ED8] shadow-2xs font-semibold'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Hadir
+                </button>
               </div>
 
               {filteredPenerimaanList.length === 0 ? (
@@ -1739,7 +2129,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     description={
                       searchQuery
                         ? `Tidak ada berkas yang cocok dengan "${searchQuery}".`
-                        : 'Buat daftar penerimaan transport, honorarium, insentif, atau barang baru.'
+                        : 'Buat daftar penerimaan transport, honorarium, insentif, barang, atau daftar hadir baru.'
                     }
                     action={
                       <button
@@ -1790,7 +2180,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                                 }
                                 size="sm"
                               />
-                              {kat !== 'TRANSPORT' && p.sub_judul && (
+                              {kat !== 'TRANSPORT' && kat !== 'DAFTAR_HADIR' && p.sub_judul && (
                                 <span className="text-xs text-[#475569] font-medium truncate">
                                   {p.sub_judul}
                                 </span>
@@ -1798,7 +2188,9 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                             </div>
                             <p className="text-sm font-bold text-[#0F172A] truncate">{labelName}</p>
                             <span className="text-xs text-[#475569] mt-1 block num-tabular">
-                              {tgl(p.tanggal)} · PPh {p.tarif_pph21}% · {count} baris
+                              {kat === 'DAFTAR_HADIR'
+                                ? `${tgl(p.tanggal)} · ${count} baris`
+                                : `${tgl(p.tanggal)} · PPh ${p.tarif_pph21}% · ${count} baris`}
                             </span>
                           </div>
 
@@ -1873,8 +2265,9 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                         {activePenerimaan.kegiatan || activePenerimaan.jenis}
                       </h3>
                       <p className="text-sm text-[#475569] mt-0.5 num-tabular">
-                        Tanggal: {tgl(activePenerimaan.tanggal)} · Lunas Dibayar:{' '}
-                        {tgl(activePenerimaan.tanggal_bayar || activePenerimaan.tanggal)}
+                        {activeKategori === 'DAFTAR_HADIR'
+                          ? `${namaHari(activePenerimaan.tanggal)}, ${tgl(activePenerimaan.tanggal)}`
+                          : `Tanggal: ${tgl(activePenerimaan.tanggal)} · Lunas Dibayar: ${tgl(activePenerimaan.tanggal_bayar || activePenerimaan.tanggal)}`}
                       </p>
                     </div>
 
@@ -1904,162 +2297,277 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     </div>
                   </div>
 
-                  {/* KPI Ringkasan */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC]">
-                    <div className="p-3.5 text-center">
-                      <span className="text-xs font-medium text-[#475569] block">Total Penerimaan</span>
-                      <span className="text-base font-bold text-[#0F172A] num-tabular mt-0.5 block">
-                        {activeTotals.bruto > 0 ? formatRupiah(activeTotals.bruto) : '-'}
-                      </span>
+                  {/* Ringkasan */}
+                  {activeKategori === 'DAFTAR_HADIR' ? (
+                    (() => {
+                      const meta = parseDaftarHadirMeta(activePenerimaan.sub_judul);
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                          <div className="p-3.5 text-center">
+                            <span className="text-xs font-medium text-[#475569] block">Waktu</span>
+                            <span className="text-sm font-bold text-[#0F172A] mt-0.5 block">
+                              {meta.waktu || '-'}
+                            </span>
+                          </div>
+                          <div className="p-3.5 text-center">
+                            <span className="text-xs font-medium text-[#475569] block">Tempat</span>
+                            <span className="text-sm font-bold text-[#0F172A] mt-0.5 block">
+                              {meta.tempat || '-'}
+                            </span>
+                          </div>
+                          <div className="p-3.5 text-center">
+                            <span className="text-xs font-medium text-[#475569] block">Jumlah Baris</span>
+                            <span className="text-sm font-bold text-[#1B4D3E] num-tabular mt-0.5 block">
+                              {activePesertaList.length} baris{meta.tampilkanLp ? ' · +L/P' : ''}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0] border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                      <div className="p-3.5 text-center">
+                        <span className="text-xs font-medium text-[#475569] block">Total Penerimaan</span>
+                        <span className="text-base font-bold text-[#0F172A] num-tabular mt-0.5 block">
+                          {activeTotals.bruto > 0 ? formatRupiah(activeTotals.bruto) : '-'}
+                        </span>
+                      </div>
+                      <div className="p-3.5 text-center">
+                        <span className="text-xs font-medium text-[#475569] block">
+                          Potongan PPh 21 ({activeTarif}%)
+                        </span>
+                        <span className="text-base font-bold text-[#B91C1C] num-tabular mt-0.5 block">
+                          {activeTotals.pph > 0 ? formatRupiah(activeTotals.pph) : '-'}
+                        </span>
+                      </div>
+                      <div className="p-3.5 text-center">
+                        <span className="text-xs font-medium text-[#475569] block">
+                          {getNetColLabel(activeKategori, true)}
+                        </span>
+                        <span className="text-base font-bold text-[#1B4D3E] num-tabular mt-0.5 block">
+                          {activeTotals.bersih > 0 ? formatRupiah(activeTotals.bersih) : '-'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="p-3.5 text-center">
-                      <span className="text-xs font-medium text-[#475569] block">
-                        Potongan PPh 21 ({activeTarif}%)
-                      </span>
-                      <span className="text-base font-bold text-[#B91C1C] num-tabular mt-0.5 block">
-                        {activeTotals.pph > 0 ? formatRupiah(activeTotals.pph) : '-'}
-                      </span>
-                    </div>
-                    <div className="p-3.5 text-center">
-                      <span className="text-xs font-medium text-[#475569] block">
-                        {getNetColLabel(activeKategori, true)}
-                      </span>
-                      <span className="text-base font-bold text-[#1B4D3E] num-tabular mt-0.5 block">
-                        {activeTotals.bersih > 0 ? formatRupiah(activeTotals.bersih) : '-'}
-                      </span>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Tabel Rincian Desktop */}
-                  <div className="hidden md:block max-h-[52vh] overflow-y-auto">
-                    <table className="w-full text-left text-sm border-collapse">
-                      <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold uppercase text-xs sticky top-0 z-10">
-                        <tr>
-                          <th className="px-3.5 py-3 w-12 text-center">No</th>
-                          <th className="px-3.5 py-3">Nama</th>
-                          <th className="px-3.5 py-3">{getRoleColLabel(activeKategori)}</th>
-                          <th className="px-3.5 py-3 text-right">Penerimaan</th>
-                          <th className="px-3.5 py-3 text-right">PPh 21</th>
-                          <th className="px-3.5 py-3 text-right">
-                            {getNetColLabel(activeKategori)}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E8F0]">
-                        {activePesertaList.length === 0 ? (
+                  {activeKategori === 'DAFTAR_HADIR' ? (
+                    <div className="hidden md:block max-h-[52vh] overflow-y-auto">
+                      <table className="w-full text-left text-sm border-collapse">
+                        <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold uppercase text-xs sticky top-0 z-10">
                           <tr>
-                            <td colSpan={6} className="p-6 text-center text-[#475569]">
-                              Belum ada baris penerima. Klik <strong>Ubah Tabel</strong> untuk mengisi atau membuat baris kosong.
-                            </td>
+                            <th className="px-3.5 py-3 w-12 text-center">No</th>
+                            <th className="px-3.5 py-3">Nama Lengkap</th>
+                            <th className="px-3.5 py-3">Jabatan / Unsur</th>
+                            <th className="px-3.5 py-3">Alamat / Instansi</th>
                           </tr>
-                        ) : (
-                          activePesertaList.map((pes, idx) => {
-                            const bruto = Math.round(Number(pes.nominal) || 0);
-                            const pph =
-                              bruto > 0 && activeTarif > 0
-                                ? Math.round((bruto * activeTarif) / 100)
-                                : 0;
-                            const bersih = bruto > 0 ? bruto - pph : 0;
-                            return (
-                              <tr key={pes.id} className="hover:bg-[#F8FAFC]">
-                                <td className="px-3.5 py-3 text-center text-[#475569] num-tabular">
-                                  {idx + 1}
-                                </td>
-                                <td className="px-3.5 py-3 font-semibold text-[#0F172A]">
-                                  {pes.nama || (
-                                    <span className="text-[#64748B] italic font-normal">
-                                      (Baris kosong siap tulis)
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-3.5 py-3 text-[#334155]">
-                                  {pes.kedudukan || '-'}
-                                </td>
-                                <td className="px-3.5 py-3 text-right num-tabular whitespace-nowrap">
-                                  {bruto > 0 ? formatRupiah(bruto) : '-'}
-                                </td>
-                                <td className="px-3.5 py-3 text-right text-[#B91C1C] num-tabular whitespace-nowrap">
-                                  {bruto > 0 && pph > 0 ? formatRupiah(pph) : '-'}
-                                </td>
-                                <td className="px-3.5 py-3 text-right font-bold text-[#0F172A] num-tabular whitespace-nowrap">
-                                  {bruto > 0 ? formatRupiah(bersih) : '-'}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E8F0]">
+                          {activePesertaList.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="p-6 text-center text-[#475569]">
+                                Belum ada baris peserta. Klik <strong>Ubah Tabel</strong> untuk mengisi atau membuat baris kosong.
+                              </td>
+                            </tr>
+                          ) : (
+                            activePesertaList.map((pes, idx) => {
+                              const parsed = parseDaftarHadirRow(pes.kedudukan);
+                              return (
+                                <tr key={pes.id} className="hover:bg-[#F8FAFC]">
+                                  <td className="px-3.5 py-3 text-center text-[#475569] num-tabular">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="px-3.5 py-3 font-semibold text-[#0F172A]">
+                                    {pes.nama || (
+                                      <span className="text-[#64748B] italic font-normal">
+                                        (Baris kosong siap tulis)
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-[#334155]">
+                                    {parsed.jabatan || '-'}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-[#334155]">
+                                    {parsed.alamat || '-'}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="hidden md:block max-h-[52vh] overflow-y-auto">
+                      <table className="w-full text-left text-sm border-collapse">
+                        <thead className="bg-[#F8FAFC] text-[#334155] border-b border-[#E2E8F0] font-bold uppercase text-xs sticky top-0 z-10">
+                          <tr>
+                            <th className="px-3.5 py-3 w-12 text-center">No</th>
+                            <th className="px-3.5 py-3">Nama</th>
+                            <th className="px-3.5 py-3">{getRoleColLabel(activeKategori)}</th>
+                            <th className="px-3.5 py-3 text-right">Penerimaan</th>
+                            <th className="px-3.5 py-3 text-right">PPh 21</th>
+                            <th className="px-3.5 py-3 text-right">
+                              {getNetColLabel(activeKategori)}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E8F0]">
+                          {activePesertaList.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="p-6 text-center text-[#475569]">
+                                Belum ada baris penerima. Klik <strong>Ubah Tabel</strong> untuk mengisi atau membuat baris kosong.
+                              </td>
+                            </tr>
+                          ) : (
+                            activePesertaList.map((pes, idx) => {
+                              const bruto = Math.round(Number(pes.nominal) || 0);
+                              const pph =
+                                bruto > 0 && activeTarif > 0
+                                  ? Math.round((bruto * activeTarif) / 100)
+                                  : 0;
+                              const bersih = bruto > 0 ? bruto - pph : 0;
+                              return (
+                                <tr key={pes.id} className="hover:bg-[#F8FAFC]">
+                                  <td className="px-3.5 py-3 text-center text-[#475569] num-tabular">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="px-3.5 py-3 font-semibold text-[#0F172A]">
+                                    {pes.nama || (
+                                      <span className="text-[#64748B] italic font-normal">
+                                        (Baris kosong siap tulis)
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-[#334155]">
+                                    {pes.kedudukan || '-'}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right num-tabular whitespace-nowrap">
+                                    {bruto > 0 ? formatRupiah(bruto) : '-'}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right text-[#B91C1C] num-tabular whitespace-nowrap">
+                                    {bruto > 0 && pph > 0 ? formatRupiah(pph) : '-'}
+                                  </td>
+                                  <td className="px-3.5 py-3 text-right font-bold text-[#0F172A] num-tabular whitespace-nowrap">
+                                    {bruto > 0 ? formatRupiah(bersih) : '-'}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
 
                   {/* Daftar Rincian Mobile */}
-                  <div className="md:hidden divide-y divide-[#E2E8F0]">
-                    {activePesertaList.length === 0 ? (
-                      <div className="p-6 text-center text-sm text-[#475569]">
-                        Belum ada baris penerima. Klik Ubah Tabel untuk mengisi atau membuat baris kosong.
-                      </div>
-                    ) : (
-                      activePesertaList.map((pes, idx) => {
-                        const bruto = Math.round(Number(pes.nominal) || 0);
-                        const pph =
-                          bruto > 0 && activeTarif > 0
-                            ? Math.round((bruto * activeTarif) / 100)
-                            : 0;
-                        const bersih = bruto > 0 ? bruto - pph : 0;
-                        return (
-                          <div key={pes.id} className="p-3.5 space-y-1.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
+                  {activeKategori === 'DAFTAR_HADIR' ? (
+                    <div className="md:hidden divide-y divide-[#E2E8F0]">
+                      {activePesertaList.length === 0 ? (
+                        <div className="p-6 text-center text-sm text-[#475569]">
+                          Belum ada baris peserta. Klik Ubah Tabel untuk mengisi atau membuat baris kosong.
+                        </div>
+                      ) : (
+                        activePesertaList.map((pes, idx) => {
+                          const parsed = parseDaftarHadirRow(pes.kedudukan);
+                          return (
+                            <div key={pes.id} className="p-3.5 space-y-1">
+                              <div>
                                 <span className="text-xs text-[#475569] num-tabular mr-1.5">
                                   #{idx + 1}
                                 </span>
                                 <span className="text-sm font-bold text-[#0F172A]">
                                   {pes.nama || '(Baris kosong siap tulis)'}
                                 </span>
-                                <div className="text-xs text-[#475569]">
-                                  {pes.kedudukan || '-'}
-                                </div>
                               </div>
-                              <div className="text-right num-tabular shrink-0">
-                                <div className="text-sm font-bold text-[#1B4D3E]">
-                                  {bruto > 0 ? formatRupiah(bersih) : '-'}
-                                </div>
-                                {bruto > 0 && (
-                                  <div className="text-xs text-[#475569]">
-                                    Bruto {formatRupiah(bruto)}
-                                    {pph > 0 ? ` · PPh ${formatRupiah(pph)}` : ''}
-                                  </div>
-                                )}
+                              <div className="text-xs text-[#475569]">
+                                {parsed.jabatan || '-'}
+                                {parsed.alamat ? ` · ${parsed.alamat}` : ''}
                               </div>
                             </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : (
+                    <div className="md:hidden divide-y divide-[#E2E8F0]">
+                      {activePesertaList.length === 0 ? (
+                        <div className="p-6 text-center text-sm text-[#475569]">
+                          Belum ada baris penerima. Klik Ubah Tabel untuk mengisi atau membuat baris kosong.
+                        </div>
+                      ) : (
+                        activePesertaList.map((pes, idx) => {
+                          const bruto = Math.round(Number(pes.nominal) || 0);
+                          const pph =
+                            bruto > 0 && activeTarif > 0
+                              ? Math.round((bruto * activeTarif) / 100)
+                              : 0;
+                          const bersih = bruto > 0 ? bruto - pph : 0;
+                          return (
+                            <div key={pes.id} className="p-3.5 space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="text-xs text-[#475569] num-tabular mr-1.5">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="text-sm font-bold text-[#0F172A]">
+                                    {pes.nama || '(Baris kosong siap tulis)'}
+                                  </span>
+                                  <div className="text-xs text-[#475569]">
+                                    {pes.kedudukan || '-'}
+                                  </div>
+                                </div>
+                                <div className="text-right num-tabular shrink-0">
+                                  <div className="text-sm font-bold text-[#1B4D3E]">
+                                    {bruto > 0 ? formatRupiah(bersih) : '-'}
+                                  </div>
+                                  {bruto > 0 && (
+                                    <div className="text-xs text-[#475569]">
+                                      Bruto {formatRupiah(bruto)}
+                                      {pph > 0 ? ` · PPh ${formatRupiah(pph)}` : ''}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
 
-                  {/* Ringkasan 3 Penandatangan */}
+                  {/* Ringkasan Penandatangan */}
                   {activePenandatangan && (
-                    <div className="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC] grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-center">
-                      <div>
-                        <span className="text-[#475569] block">Kepala Desa (PKPKD)</span>
+                    activeKategori === 'DAFTAR_HADIR' ? (
+                      <div className="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC] text-xs text-center">
+                        <span className="text-[#475569] block">Mengetahui · Kepala Desa</span>
                         <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
                           {activePenandatangan.kepalaDesa}
                         </span>
                       </div>
-                      <div>
-                        <span className="text-[#475569] block">Sekretaris Desa (Koordinator PPKD)</span>
-                        <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
-                          {activePenandatangan.sekretarisDesa}
-                        </span>
+                    ) : (
+                      <div className="p-4 border-t border-[#E2E8F0] bg-[#F8FAFC] grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-center">
+                        <div>
+                          <span className="text-[#475569] block">Kepala Desa (PKPKD)</span>
+                          <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
+                            {activePenandatangan.kepalaDesa}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#475569] block">Sekretaris Desa (Koordinator PPKD)</span>
+                          <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
+                            {activePenandatangan.sekretarisDesa}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#475569] block">Bendahara Desa</span>
+                          <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
+                            {activePenandatangan.bendaharaDesa}
+                          </span>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-[#475569] block">Bendahara Desa</span>
-                        <span className="font-bold text-[#0F172A] uppercase mt-0.5 block">
-                          {activePenandatangan.bendaharaDesa}
-                        </span>
-                      </div>
-                    </div>
+                    )
                   )}
                 </div>
               ) : (
@@ -2072,7 +2580,7 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                       Mulai Buat Daftar Penerimaan
                     </h4>
                     <p className="text-sm text-[#475569]">
-                      Pilih antara Daftar Penerimaan Transport, Honorarium, Insentif, atau Barang/... untuk menyusun tabel tanda terima dan langsung mencetak format A4.
+                      Pilih Transport, Honorarium, Insentif, Barang/..., atau Daftar Hadir mandiri untuk menyusun tabel dan langsung mencetak format A4.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -2107,6 +2615,14 @@ export const PenerimaanView: React.FC<PenerimaanViewProps> = ({
                     >
                       <Package className="w-4 h-4" aria-hidden="true" />
                       <span>Buat Barang/...</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTypeForNew('DAFTAR_HADIR')}
+                      className="btn-secondary inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold"
+                    >
+                      <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+                      <span>Buat Daftar Hadir</span>
                     </button>
                   </div>
                 </div>

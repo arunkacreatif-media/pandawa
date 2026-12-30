@@ -893,15 +893,16 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
                               {pen.kegiatan || pen.jenis || '-'}
                             </div>
                             <div className="text-xs text-[#475569] mt-0.5 num-tabular">
-                              {kat !== 'TRANSPORT' && pen.sub_judul ? `${pen.sub_judul} · ` : ''}
-                              Tarif PPh 21: {tarif}%
+                              {kat === 'DAFTAR_HADIR'
+                                ? 'Formulir Daftar Hadir (tanpa undangan/notulensi/foto)'
+                                : `${kat !== 'TRANSPORT' && pen.sub_judul ? `${pen.sub_judul} · ` : ''}Tarif PPh 21: ${tarif}%`}
                             </div>
                           </td>
                           <td className="px-4 py-3.5 text-center font-medium text-[#334155] num-tabular">
                             {rows.length} baris
                           </td>
                           <td className="px-4 py-3.5 text-right font-bold text-[#0F172A] num-tabular whitespace-nowrap">
-                            {totalBersih > 0 ? formatRupiah(totalBersih) : '-'}
+                            {kat === 'DAFTAR_HADIR' ? '-' : totalBersih > 0 ? formatRupiah(totalBersih) : '-'}
                           </td>
                           <td className="px-4 py-3.5 text-center">
                             <button
@@ -949,10 +950,16 @@ export const CetakCenterView: React.FC<CetakCenterViewProps> = ({
                       </h4>
                       <div className="flex items-center justify-between text-xs text-[#475569] num-tabular">
                         <span>
-                          {rows.length} baris · PPh {tarif}%
+                          {kat === 'DAFTAR_HADIR'
+                            ? `${rows.length} baris · Tanpa PPh`
+                            : `${rows.length} baris · PPh ${tarif}%`}
                         </span>
                         <strong className="text-sm text-[#1B4D3E]">
-                          {totalBersih > 0 ? formatRupiah(totalBersih) : '-'}
+                          {kat === 'DAFTAR_HADIR'
+                            ? 'A4 Portrait'
+                            : totalBersih > 0
+                            ? formatRupiah(totalBersih)
+                            : '-'}
                         </strong>
                       </div>
                       <button

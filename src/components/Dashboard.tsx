@@ -232,9 +232,11 @@ const DashboardInner: React.FC<DashboardProps> = ({
     let honorCount = 0;
     let insentifCount = 0;
     let barangCount = 0;
+    let hadirCount = 0;
     for (const p of filteredPenerimaan) {
       const kat = String(p.kategori || p.jenis || '').toUpperCase();
-      if (kat.includes('INSENTIF')) insentifCount++;
+      if (kat.includes('DAFTAR_HADIR') || kat.includes('DAFTAR HADIR')) hadirCount++;
+      else if (kat.includes('INSENTIF')) insentifCount++;
       else if (kat.includes('BARANG')) barangCount++;
       else if (kat.includes('TRANSPORT')) transportCount++;
       else honorCount++;
@@ -289,6 +291,7 @@ const DashboardInner: React.FC<DashboardProps> = ({
           `${honorCount} Honorarium`,
           insentifCount > 0 ? `${insentifCount} Insentif` : null,
           barangCount > 0 ? `${barangCount} Barang` : null,
+          hadirCount > 0 ? `${hadirCount} Daftar Hadir` : null,
         ]
           .filter(Boolean)
           .join(' · '),

@@ -332,7 +332,12 @@ export interface DaftarHadir {
   alamat: string;
 }
 
-export type JenisPenerimaanKategori = 'TRANSPORT' | 'HONORARIUM' | 'INSENTIF' | 'BARANG';
+export type JenisPenerimaanKategori =
+  | 'TRANSPORT'
+  | 'HONORARIUM'
+  | 'INSENTIF'
+  | 'BARANG'
+  | 'DAFTAR_HADIR';
 
 export interface Penerimaan {
   id: string;

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Penerimaan,
   PenerimaanPeserta,
@@ -11,9 +11,16 @@ import {
   Pejabat,
   JenisPenerimaanKategori,
 } from '../../types/pbj';
-import { formatRibuan, parseDateFlexible, tgl } from '../../utils/formatters';
+import {
+  formatRibuan,
+  parseDateFlexible,
+  tgl,
+  namaHari,
+  bungkusKataPanjang,
+} from '../../utils/formatters';
 import { spreadsheetService } from '../../services/spreadsheet';
 import { printOrSavePdf } from '../../utils/printHelper';
+import { KopSurat } from './KopSurat';
 import { Printer, X, FileSpreadsheet, CheckCircle2 } from 'lucide-react';
 
 export const PENGATURAN_KEY_SEKDES = 'penerimaan_sekretaris_desa';
@@ -33,15 +40,98 @@ export function inferKategoriPenerimaan(p?: Partial<Penerimaan>): JenisPenerimaa
     p.kategori === 'TRANSPORT' ||
     p.kategori === 'HONORARIUM' ||
     p.kategori === 'INSENTIF' ||
-    p.kategori === 'BARANG'
+    p.kategori === 'BARANG' ||
+    p.kategori === 'DAFTAR_HADIR'
   ) {
     return p.kategori;
   }
   const text = `${p.jenis || ''} ${p.kegiatan || ''}`.toLowerCase();
+  if (text.includes('daftar hadir')) return 'DAFTAR_HADIR';
   if (text.includes('insentif')) return 'INSENTIF';
   if (text.includes('barang')) return 'BARANG';
   if (text.includes('transport')) return 'TRANSPORT';
   return 'HONORARIUM';
+}
+
+export function formatDaftarHadirMeta(
+  waktu: string,
+  tempat: string,
+  tampilkanLp = false
+): string {
+  const parts = [waktu.trim(), tempat.trim()];
+  if (tampilkanLp) parts.push('LP');
+  return parts.join(' || ');
+}
+
+export function parseDaftarHadirMeta(subJudul?: string): {
+  waktu: string;
+  tempat: string;
+  tampilkanLp: boolean;
+} {
+  const raw = String(subJudul ?? '').trim();
+  if (!raw) return { waktu: '', tempat: '', tampilkanLp: false };
+  const parts = raw.split('||').map((s) => s.trim());
+  return {
+    waktu: parts[0] || '',
+    tempat: parts[1] || '',
+    tampilkanLp: (parts[2] || '').toUpperCase() === 'LP',
+  };
+}
+
+export function formatDaftarHadirRow(jabatan: string, alamat: string): string {
+  const j = jabatan.trim();
+  const a = alamat.trim();
+  if (!j && !a) return '';
+  if (!a) return j;
+  return `${j} || ${a}`;
+}
+
+export function parseDaftarHadirRow(kedudukan?: string): {
+  jabatan: string;
+  alamat: string;
+} {
+  const raw = String(kedudukan ?? '').trim();
+  if (!raw) return { jabatan: '', alamat: '' };
+  if (!raw.includes('||')) return { jabatan: raw, alamat: '' };
+  const [jabatan, ...rest] = raw.split('||');
+  return {
+    jabatan: (jabatan || '').trim(),
+    alamat: rest.join('||').trim(),
+  };
+}
+
+function paginateDaftarHadirRows<T>(rows: T[]): T[][] {
+  const totalRows = rows.length;
+  if (totalRows <= 18) return [rows];
+
+  const pages: T[][] = [];
+  const firstPageCap = 22;
+  const nextPageCap = 28;
+
+  pages.push(rows.slice(0, firstPageCap));
+  let cursor = firstPageCap;
+  while (cursor < totalRows) {
+    pages.push(rows.slice(cursor, cursor + nextPageCap));
+    cursor += nextPageCap;
+  }
+
+  const lastIdx = pages.length - 1;
+  const maxRowsWithSignature = lastIdx === 0 ? 18 : 23;
+  if (pages[lastIdx].length > maxRowsWithSignature) {
+    const overflow = pages[lastIdx].splice(lastIdx === 0 ? 16 : 21);
+    pages.push(overflow);
+  }
+  const finalIdx = pages.length - 1;
+  if (finalIdx > 0 && pages[finalIdx].length < 3) {
+    const need = 3 - pages[finalIdx].length;
+    const prev = pages[finalIdx - 1];
+    if (prev.length > need + 2) {
+      const moved = prev.splice(prev.length - need, need);
+      pages[finalIdx] = [...moved, ...pages[finalIdx]];
+    }
+  }
+
+  return pages;
 }
 
 export function getKategoriPenerimaanLabel(kat: JenisPenerimaanKategori): string {
@@ -54,6 +144,8 @@ export function getKategoriPenerimaanLabel(kat: JenisPenerimaanKategori): string
       return 'Insentif';
     case 'BARANG':
       return 'Barang';
+    case 'DAFTAR_HADIR':
+      return 'Daftar Hadir';
   }
 }
 
@@ -62,6 +154,7 @@ export function getKategoriPenerimaanTone(
 ): 'info' | 'warning' | 'success' | 'neutral' {
   switch (kat) {
     case 'TRANSPORT':
+    case 'DAFTAR_HADIR':
       return 'info';
     case 'HONORARIUM':
       return 'warning';
@@ -150,11 +243,16 @@ export const PenerimaanPrintSheet: React.FC<PenerimaanPrintSheetProps> = ({
   const isTransport = kategori === 'TRANSPORT';
   const isInsentif = kategori === 'INSENTIF';
   const isBarang = kategori === 'BARANG';
+  const isDaftarHadir = kategori === 'DAFTAR_HADIR';
 
   const namaDesa = String(profilDesa.nama_desa || 'PONCOL').replace(/^Desa\s+/i, '').trim();
   const kecamatan = String(profilDesa.kecamatan || 'PONCOL').trim();
   const kabupaten = String(profilDesa.kabupaten || 'MAGETAN').trim();
   const tempatSurat = String(profilDesa.tempat_surat || namaDesa).replace(/^Desa\s+/i, '').trim();
+  const alamatKop = String(profilDesa.alamat || '').trim();
+  const emailDesa = String(profilDesa.email || '').trim();
+  const websiteDesa = String(profilDesa.website || '').trim();
+  const logoUrl = String(profilDesa.logo_url || '').trim();
 
   const tanggalDoc = tgl(penerimaan.tanggal);
   const tanggalBayar = tgl(penerimaan.tanggal_bayar || penerimaan.tanggal);
@@ -238,6 +336,168 @@ export const PenerimaanPrintSheet: React.FC<PenerimaanPrintSheetProps> = ({
       </div>
     );
   };
+
+  // KHUSUS DAFTAR HADIR MANDIRI: format kolom identik dengan Daftar Hadir di menu Notulensi
+  if (isDaftarHadir) {
+    const meta = parseDaftarHadirMeta(penerimaan.sub_judul);
+    const indexedRows = rows.map((row, idx) => ({
+      rowNum: idx + 1,
+      nama: String(row.nama || '').trim(),
+      ...parseDaftarHadirRow(row.kedudukan),
+    }));
+    const pages = paginateDaftarHadirRows(indexedRows);
+    const dateObj = parseDateFlexible(penerimaan.tanggal);
+    const hariLabel = !isNaN(dateObj.getTime())
+      ? `${namaHari(dateObj.toISOString().slice(0, 10))}, ${tanggalDoc}`
+      : tanggalDoc;
+    const isPortrait = orientation === 'portrait';
+
+    return (
+      <div className="space-y-6 print:space-y-0">
+        {pages.map((pageRows, pageIdx) => {
+          const isFirstPage = pageIdx === 0;
+          const isLastPage = pageIdx === pages.length - 1;
+          return (
+            <div
+              key={`dh-standalone-page-${pageIdx}`}
+              className={`printable-page spj-page ${!isPortrait ? 'landscape-page' : ''} relative bg-white text-black mx-auto shadow-lg print:shadow-none print:m-0 print:w-full print:min-h-0 ${
+                !isLastPage ? 'page-break-after-always' : ''
+              }`}
+              style={{
+                width: isPortrait ? '210mm' : '297mm',
+                minHeight: isPortrait ? '297mm' : '200mm',
+                padding: isPortrait ? '20mm 20mm 20mm 25mm' : '12mm 14mm',
+                fontFamily: 'Arial, Helvetica, sans-serif',
+                fontSize: '9.5pt',
+                lineHeight: 1.4,
+              }}
+            >
+              {isFirstPage && (
+                <KopSurat
+                  namaDesa={namaDesa}
+                  kecamatan={kecamatan}
+                  kabupaten={kabupaten}
+                  alamatKop={alamatKop}
+                  emailDesa={emailDesa}
+                  websiteDesa={websiteDesa}
+                  logoUrl={logoUrl}
+                />
+              )}
+
+              {isFirstPage ? (
+                <>
+                  <div className="text-center font-bold mb-3">
+                    <h3 className="text-[12pt] underline uppercase tracking-wider">
+                      DAFTAR HADIR
+                    </h3>
+                  </div>
+
+                  <div className="mb-3 text-[9.5pt] border border-black p-2.5">
+                    <table className="w-full">
+                      <tbody>
+                        <tr>
+                          <td className="w-32 font-semibold align-top py-0.5">Kegiatan</td>
+                          <td className="w-3 align-top py-0.5">:</td>
+                          <td className="font-bold py-0.5">
+                            {bungkusKataPanjang(kegiatanRaw || 'Kegiatan Desa')}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="font-semibold align-top py-0.5">Hari, Tanggal</td>
+                          <td className="align-top py-0.5">:</td>
+                          <td className="py-0.5">{hariLabel}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-semibold align-top py-0.5">Waktu</td>
+                          <td className="align-top py-0.5">:</td>
+                          <td className="py-0.5">{meta.waktu || '09.00 WIB - selesai'}</td>
+                        </tr>
+                        <tr>
+                          <td className="font-semibold align-top py-0.5">Tempat</td>
+                          <td className="align-top py-0.5">:</td>
+                          <td className="py-0.5">{meta.tempat || `Kantor Balai Desa ${namaDesa}`}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <div className="text-center font-bold mb-2.5">
+                  <h3 className="text-[11pt] underline uppercase tracking-wider">
+                    DAFTAR HADIR (LANJUTAN)
+                  </h3>
+                </div>
+              )}
+
+              <table className="w-full border-collapse border border-black text-[8.5pt] mb-2">
+                <thead>
+                  <tr className="bg-neutral-100 font-bold text-center">
+                    <th className="border border-black py-1 px-1.5 w-8">No</th>
+                    <th className="border border-black py-1 px-1.5 text-center">Nama Lengkap</th>
+                    {meta.tampilkanLp && (
+                      <th className="border border-black py-1 px-1 w-10 text-center">L/P</th>
+                    )}
+                    <th className="border border-black py-1 px-1.5 text-center w-24">Jabatan / Unsur</th>
+                    <th className="border border-black py-1 px-1.5 text-center w-28">Alamat / Instansi</th>
+                    <th className="border border-black py-1 px-1.5 w-56" colSpan={2}>
+                      Tanda Tangan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((item) => {
+                    const isOdd = item.rowNum % 2 === 1;
+                    return (
+                      <tr
+                        key={item.rowNum}
+                        className="h-[25px]"
+                        style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+                      >
+                        <td className="border border-black py-0.5 px-1 text-center font-mono text-black">
+                          {item.rowNum}
+                        </td>
+                        <td className="border border-black py-0.5 px-1.5">{item.nama}</td>
+                        {meta.tampilkanLp && <td className="border border-black py-0.5 px-1" />}
+                        <td className="border border-black py-0.5 px-1.5">{item.jabatan}</td>
+                        <td className="border border-black py-0.5 px-1.5">{item.alamat}</td>
+                        <td className="border border-black py-0.5 px-1.5 w-28 align-bottom font-mono text-[8pt] text-neutral-800">
+                          {isOdd ? `${item.rowNum}. ............` : ''}
+                        </td>
+                        <td className="border border-black py-0.5 px-1.5 w-28 align-bottom font-mono text-[8pt] text-neutral-800">
+                          {!isOdd ? `${item.rowNum}. ............` : ''}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {isLastPage && (
+                <div className="tanpa-pecah mt-2">
+                  <p className="text-[9.5pt] font-semibold mb-3">
+                    Jumlah hadir: ........ orang
+                  </p>
+                  <div className="flex justify-end">
+                    <div className="w-64 text-center text-[10pt]">
+                      <p className="text-[9.5pt]">
+                        {tempatSurat}, {tanggalDoc}
+                      </p>
+                      <p className="font-semibold">Mengetahui,</p>
+                      <p className="font-semibold">Kepala Desa {namaDesa},</p>
+                      <div className="h-[70px]" />
+                      <p className="font-bold underline text-[10.5pt] uppercase">
+                        {penandatangan.kepalaDesa}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -465,13 +725,19 @@ export const PenerimaanPrintModal: React.FC<PenerimaanPrintModalProps> = ({
   profilDesa,
   pejabatList = [],
 }) => {
-  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const kategori = inferKategoriPenerimaan(penerimaan);
+  const defaultOrientation: 'landscape' | 'portrait' =
+    kategori === 'DAFTAR_HADIR' ? 'portrait' : 'landscape';
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(defaultOrientation);
   const [isProcessingPdf, setIsProcessingPdf] = useState(false);
   const [printToast, setPrintToast] = useState(false);
 
+  useEffect(() => {
+    setOrientation(inferKategoriPenerimaan(penerimaan) === 'DAFTAR_HADIR' ? 'portrait' : 'landscape');
+  }, [penerimaan?.id, penerimaan?.kategori]);
+
   if (!isOpen || !penerimaan) return null;
 
-  const kategori = inferKategoriPenerimaan(penerimaan);
   const labelKategori =
     kategori === 'TRANSPORT'
       ? 'Daftar Penerimaan Bantuan Transport'
@@ -481,6 +747,8 @@ export const PenerimaanPrintModal: React.FC<PenerimaanPrintModalProps> = ({
       ? penerimaan.sub_judul
         ? `Daftar Penerimaan Barang/${penerimaan.sub_judul}`
         : 'Daftar Penerimaan Barang'
+      : kategori === 'DAFTAR_HADIR'
+      ? 'Daftar Hadir Kegiatan'
       : 'Daftar Penerimaan Honorarium';
 
   const handlePrint = async () => {
@@ -492,6 +760,8 @@ export const PenerimaanPrintModal: React.FC<PenerimaanPrintModalProps> = ({
         ? 'Daftar_Penerimaan_Insentif'
         : kategori === 'BARANG'
         ? 'Daftar_Penerimaan_Barang'
+        : kategori === 'DAFTAR_HADIR'
+        ? 'Daftar_Hadir'
         : 'Daftar_Penerimaan_Honorarium';
     const ok = await printOrSavePdf({
       elementId: 'printable-area-penerimaan',
